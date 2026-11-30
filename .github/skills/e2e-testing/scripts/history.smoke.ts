@@ -87,6 +87,15 @@ test.describe("History page as a technician", () => {
     await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
   });
 
+  test("timestamps hydrate without browser errors", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(TAG)}&range=90`);
+    await expect(showingText(page)).toHaveText(new RegExp(`Showing 1–50 of ${CHECK_COUNT}`));
+    expect(errors).toEqual([]);
+  });
+
   test("filters, sorts, and pages", async ({ page }) => {
     await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(TAG)}&range=90`);
     await expect(page.getByRole("heading", { name: "History", level: 1 })).toBeVisible();

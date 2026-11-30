@@ -50,3 +50,52 @@ test("formats operational timestamps and form defaults in Pacific time", () => {
   });
   assert.equal(formatPacificDateTime(instant), "Jan 15, 2026, 12:00 PM");
 });
+
+test("keeps date and time formatting stable across Intl implementations", (t) => {
+  const NativeDateTimeFormat = Intl.DateTimeFormat;
+  class AlternativeDateTimeFormat extends NativeDateTimeFormat {
+    override format(value?: number | Date) {
+      return this.formatToParts(value).map((part) => part.value).join("");
+    }
+
+    override formatToParts(value?: number | Date) {
+      const parts = super.formatToParts(value);
+      return parts.map((part, index) => {
+        if (part.type !== "literal") return part;
+        if (parts[index + 1]?.type === "hour") return { ...part, value: "\u00a0at\u202f" };
+        if (parts[index + 1]?.type === "dayPeriod") return { ...part, value: "\u202f" };
+        return part;
+      });
+    }
+  }
+  t.mock.method(
+    Intl,
+    "DateTimeFormat",
+    function alternativeDateTimeFormat(locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+      return new AlternativeDateTimeFormat(locales, options);
+    },
+  );
+
+  const instant = new Date("2026-01-15T20:00:00.000Z");
+  assert.equal(formatPacificDateTime(instant), "Jan 15, 2026, 12:00 PM");
+  assert.equal(
+    formatPacificDateTime(instant, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+    "Jan 15, 12:00 PM",
+  );
+  assert.equal(formatPacificDateTime(instant, { month: "short", day: "numeric", year: "numeric" }), "Jan 15, 2026");
+  assert.equal(formatPacificDateTime(instant, { hour: "numeric", minute: "2-digit" }), "12:00 PM");
+  assert.equal(
+    formatPacificDateTime(instant, { dateStyle: "long", timeStyle: "short" }),
+    "January 15, 2026 at 12:00 PM",
+  );
+  assert.equal(
+    formatPacificDateTime(instant, { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }),
+    "January 15 at 12:00 PM",
+  );
+  assert.equal(
+    formatPacificDateTime("2026-01-16T05:00:00.000Z", { hour: "numeric", dayPeriod: "long" }),
+    "9 at night",
+  );
+  assert.equal(formatPacificDateTime("2026-03-08T09:59:00.000Z"), "Mar 8, 2026, 1:59 AM");
+  assert.equal(formatPacificDateTime("2026-03-08T10:00:00.000Z"), "Mar 8, 2026, 3:00 AM");
+});

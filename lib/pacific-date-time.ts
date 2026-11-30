@@ -172,8 +172,15 @@ export function formatPacificDateTime(
     timeStyle: "short",
   },
 ) {
-  return new Intl.DateTimeFormat("en-US", {
+  const parts = new Intl.DateTimeFormat("en-US", {
     ...options,
     timeZone: PACIFIC_TIME_ZONE,
-  }).format(typeof value === "string" ? new Date(value) : value);
+  }).formatToParts(typeof value === "string" ? new Date(value) : value);
+  // Short date-time separators vary across engines; long dates intentionally use "at".
+  const longDate = options.dateStyle === "long" || options.dateStyle === "full" || options.month === "long";
+  return parts.map((part, index) => {
+    if (part.type !== "literal") return part.value;
+    const literal = part.value.replace(/[\u00a0\u202f]/g, " ");
+    return !longDate && literal === " at " && parts[index + 1]?.type === "hour" ? ", " : literal;
+  }).join("");
 }
