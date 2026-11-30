@@ -109,6 +109,50 @@ test.describe("sidebar navigation and appearance", () => {
     await expect(page.locator("dialog[open]")).toHaveCount(0);
   });
 
+  for (const viewport of [
+    { name: "phone", size: { width: 390, height: 844 } },
+    { name: "desktop", size: { width: 1440, height: 600 } },
+  ]) {
+    test(`${viewport.name} daily checks cannot scroll past the form`, async ({ page }) => {
+      await page.setViewportSize(viewport.size);
+      await login(page);
+      await gotoHydrated(page, "/protected/daily-operations?type=daily-check");
+
+      const notes = page.getByLabel(/ notes$/).last();
+      const waterRunning = page.getByRole("checkbox", { name: / water running$/ }).last();
+      await notes.fill("Unsaved draft");
+      await notes.blur();
+      await waterRunning.check();
+      await waterRunning.blur();
+
+      const main = page.locator("main");
+      await main.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const bounds = await main.evaluate((element) => {
+        const content = element.firstElementChild;
+        if (!content) throw new Error("Daily Operations content is missing");
+        return {
+          documentHeight: document.documentElement.scrollHeight,
+          viewportHeight: document.documentElement.clientHeight,
+          documentScrollTop: document.documentElement.scrollTop,
+          mainScrollTop: element.scrollTop,
+          mainMaxScroll: element.scrollHeight - element.clientHeight,
+          bottomGap: element.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom,
+          bottomPadding: parseFloat(getComputedStyle(element).paddingBottom),
+        };
+      });
+
+      expect(bounds.mainMaxScroll).toBeGreaterThan(0);
+      expect(Math.abs(bounds.mainScrollTop - bounds.mainMaxScroll)).toBeLessThanOrEqual(1);
+      expect(bounds.documentHeight).toBeLessThanOrEqual(bounds.viewportHeight + 1);
+      expect(bounds.documentScrollTop).toBe(0);
+      expect(Math.abs(bounds.bottomGap - bounds.bottomPadding)).toBeLessThanOrEqual(1);
+      await expect(page.getByRole("button", { name: /^Save \d+ checks?$/ })).toBeInViewport({ ratio: 1 });
+      await expect(notes).toHaveValue("Unsaved draft");
+      await expect(waterRunning).toBeChecked();
+    });
+  }
+
   test("Appearance setting applies immediately and persists after reload", async ({ page }) => {
     await login(page);
     await gotoHydrated(page, "/protected/settings");
