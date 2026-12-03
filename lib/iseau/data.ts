@@ -87,7 +87,6 @@ export type IseauData = {
   water: WaterRecord[];
   temperatures: TemperatureRecord[];
   targetsBySystem: Record<number, Record<Parameter, TargetRange | null>>;
-  treatmentsAvailable: boolean;
 };
 
 export type IseauSources = {
@@ -101,7 +100,6 @@ export type IseauSources = {
   water: WaterRecord[];
   temperatures: TemperatureRecord[];
   targets: { systemId: number | null; parameter: Parameter; min: number | null; max: number | null }[];
-  treatmentsAvailable: boolean;
 };
 
 export const ISSUE_LABELS = HEALTH_ISSUE_LABELS;
@@ -184,7 +182,6 @@ export function buildIseauData(sources: IseauSources): IseauData {
     water: sources.water.sort((a, b) => a.at - b.at || a.id - b.id),
     temperatures: sources.temperatures.sort((a, b) => a.at - b.at || a.id - b.id),
     targetsBySystem,
-    treatmentsAvailable: sources.treatmentsAvailable,
   };
 }
 

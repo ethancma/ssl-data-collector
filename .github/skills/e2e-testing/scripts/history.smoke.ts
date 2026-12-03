@@ -11,6 +11,7 @@ import {
   anonRoleClient,
   cleanupStep,
   dbQuery,
+  findGrahamStar,
   gotoHydrated,
   loginAs,
   RUN_TAG,
@@ -195,22 +196,17 @@ test.describe("History page as a technician", () => {
 test.describe("History page for other roles", () => {
   test.describe.configure({ mode: "serial" });
 
-  test("a viewer sees no star treatments", async ({ page }) => {
+  test("a viewer reads star treatments", async ({ page }) => {
     await loginAs(page, VIEWER_EMAIL, VIEWER_PASSWORD);
     await gotoHydrated(page, `/protected/history?dataset=star_treatment&q=${encodeURIComponent(TAG)}&range=90`);
-    // The star dataset is ignored for viewers, so the page falls back to every other dataset.
-    const dataset = page.getByRole("combobox", { name: "Dataset" });
-    await expect(dataset).toHaveValue("All datasets");
-    await dataset.click();
-    await expect(page.getByRole("option", { name: "Water quality" })).toBeVisible();
-    await expect(page.getByRole("option", { name: "Star treatments" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(page.locator("tbody td", { hasText: "Star treatments" })).toHaveCount(0);
-    await expect(page.locator("tbody tr").first()).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Dataset" })).toHaveValue("Star treatments");
+    await expect(page.locator("tbody tr").first()).toContainText(technicianName);
+    await gotoHydrated(page, `/protected/history${NOTE_SEARCH}`);
+    await expect(page.locator("tbody td", { hasText: "Star treatments" }).first()).toBeVisible();
 
     const viewer = await signInRoleClient(VIEWER_EMAIL, VIEWER_PASSWORD);
     const stars = await viewer.from("v_history_star_treatments").select("id").limit(1);
-    expect(stars.error?.message).toMatch(/permission denied/i);
+    expect(stars.error).toBeNull();
     const events = await viewer.from("v_history_events").select("id").limit(1);
     expect(events.error).toBeNull();
     const anon = await anonRoleClient().from("v_history_events").select("id").limit(1);
@@ -227,5 +223,226 @@ test.describe("History page for other roles", () => {
     await gotoHydrated(page, `/protected/history?dataset=star_treatment&q=${encodeURIComponent(TAG)}&range=90`);
     await expect(page.getByRole("combobox", { name: "Dataset" })).toHaveValue("Star treatments");
     await expect(page.locator("tbody tr").first()).toContainText(technicianName);
+  });
+});
+
+test.describe("History correction", () => {
+  const tag = `${RUN_TAG}-correction`;
+  const ids: Record<string, number> = {};
+
+  test.beforeAll(() => {
+    const star = findGrahamStar();
+    const [system] = dbQuery("select id from core.systems order by id limit 1");
+    const [tech] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`);
+    const [volunteer] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(VOLUNTEER_EMAIL)}`);
+    const [food] = dbQuery("select id from core.food_catalog where name = 'Krill' and is_active");
+    const [catalog] = dbQuery("select id from core.star_treatment_catalog where name = 'Probiotics' and is_active");
+    expect(system && tech && volunteer && food && catalog).toBeTruthy();
+
+    for (const [name, recorder, temperature] of [
+      ["tech", tech.id, 15],
+      ["legacy", tech.id, 99],
+      ["own", volunteer.id, 15],
+      ["other", tech.id, 15],
+      ["error", tech.id, 15],
+    ] as const) {
+      const [row] = dbQuery(`insert into core.daily_checks
+        (system_id, check_type, water_running, temperature, checked_at, recorded_by, data_source, notes)
+        values (${system.id}, 'AM', true, ${temperature}, now() - interval '1 hour',
+          ${recorder}, 'import', ${sqlLiteral(`${tag} ${name}`)}) returning id`);
+      ids[name] = Number(row.id);
+    }
+    const [feeding] = dbQuery(`insert into core.feeding_logs
+      (tank_id, animal_id, food_catalog_id, amount_value, fed_at, recorded_by, notes)
+      values (${star.tankId}, ${star.id}, ${food.id}, 1, now() - interval '1 hour',
+        ${tech.id}, ${sqlLiteral(`${tag} feeding`)}) returning id`);
+    ids.feeding = Number(feeding.id);
+    const [treatment] = dbQuery(`insert into core.star_treatments
+      (animal_id, tank_id, catalog_id, treatment_type, amount, unit, administered_at, recorded_by, notes)
+      values (${star.id}, ${star.tankId}, ${catalog.id}, 'probiotics', 5, 'mL',
+        now() - interval '1 hour', ${tech.id}, ${sqlLiteral(`${tag} star`)}) returning id`);
+    ids.star = Number(treatment.id);
+    console.log("History correction fixture IDs:", JSON.stringify(ids));
+  });
+
+  test.afterAll(() => {
+    for (const table of ["star_treatments", "feeding_logs", "daily_checks"]) {
+      dbQuery(`delete from core.${table} where notes like ${sqlLiteral(`${tag}%`)}`);
+      expect(dbQuery(`select id from core.${table} where notes like ${sqlLiteral(`${tag}%`)}`)).toHaveLength(0);
+    }
+    if (ids.tech && ids.legacy && ids.own && ids.other && ids.error && ids.feeding && ids.star) {
+      const audit = dbQuery(`select table_name, count(*)::int as count from core.operational_log_audit
+        where (table_name = 'daily_checks' and row_id in (${ids.tech}, ${ids.legacy}, ${ids.own}, ${ids.other}, ${ids.error}))
+          or (table_name = 'feeding_logs' and row_id = ${ids.feeding})
+          or (table_name = 'star_treatments' and row_id = ${ids.star})
+        group by table_name order by table_name`);
+      console.log("Retained correction fixture audit rows:", JSON.stringify(audit));
+    }
+  });
+
+  function dailyRow(name: string) {
+    return dbQuery(`select id, system_id, check_type, checked_at, recorded_by, data_source,
+      entered_at, water_running, temperature, notes from core.daily_checks where id = ${ids[name]}`)[0];
+  }
+
+  async function openEntry(page: Page, dataset: string, name: string) {
+    await gotoHydrated(page, `/protected/history?dataset=${dataset}&q=${encodeURIComponent(`${tag} ${name}`)}&range=90`);
+    const row = page.locator("tbody tr");
+    await expect(row).toHaveCount(1);
+    await row.getByRole("button").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  }
+
+  test("technician corrects one row and preserves provenance", async ({ page }) => {
+    const before = dailyRow("tech");
+    const otherBefore = dailyRow("other");
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await openEntry(page, "daily_check", "tech");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Edit record" }).click();
+    await dialog.getByLabel("Water running").selectOption({ label: "No" });
+    await dialog.getByLabel("Temperature (°C)").fill("16");
+    await dialog.getByLabel("Notes").fill(`${tag} tech corrected`);
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+    const after = dailyRow("tech");
+    expect(Number(after.temperature)).toBe(16);
+    expect({ ...after, temperature: before.temperature }).toEqual({
+      ...before, water_running: false, notes: `${tag} tech corrected`,
+    });
+    expect(dailyRow("other")).toEqual(otherBefore);
+  });
+
+  test("notes-only correction preserves historical out-of-range temperature", async ({ page }) => {
+    const before = dailyRow("legacy");
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await openEntry(page, "daily_check", "legacy");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Edit record" }).click();
+    await expect(dialog.getByLabel("Temperature (°C)")).toHaveValue("99");
+    await dialog.getByLabel("Notes").fill(`${tag} legacy corrected`);
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+    expect(dailyRow("legacy")).toEqual({ ...before, notes: `${tag} legacy corrected` });
+  });
+
+  test("volunteer edits own row but cannot mutate another user's row", async ({ page }) => {
+    const ownBefore = dailyRow("own");
+    const otherBefore = dailyRow("other");
+    await loginAs(page, VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    await openEntry(page, "daily_check", "own");
+    let dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Edit record" }).click();
+    await dialog.getByLabel("Notes").fill(`${tag} own corrected`);
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+    expect(dailyRow("own")).toEqual({ ...ownBefore, notes: `${tag} own corrected` });
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await openEntry(page, "daily_check", "other");
+    dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Recorded by", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Edit record" })).toHaveCount(0);
+
+    const volunteer = await signInRoleClient(VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    const read = await volunteer.from("daily_checks").select("id").eq("id", ids.other).single();
+    expect(read.error).toBeNull();
+    expect(read.data?.id).toBe(ids.other);
+    const { data, error } = await volunteer.from("daily_checks")
+      .update({ notes: `${tag} forbidden` }).eq("id", ids.other).select("id");
+    if (error) expect(error.message).toMatch(/volunteers may update only their own|permission denied|row.level security/i);
+    expect(data ?? []).toHaveLength(0);
+    expect(dailyRow("other")).toEqual(otherBefore);
+  });
+
+  test("viewer cannot edit a History record", async ({ page }) => {
+    const before = dailyRow("other");
+    await loginAs(page, VIEWER_EMAIL, VIEWER_PASSWORD);
+    await openEntry(page, "daily_check", "other");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Recorded by", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Edit record" })).toHaveCount(0);
+    expect(dailyRow("other")).toEqual(before);
+  });
+
+  test("save failure keeps the entered correction and leaves the row unchanged", async ({ page }) => {
+    const before = dailyRow("error");
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await openEntry(page, "daily_check", "error");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Edit record" }).click();
+    const notes = dialog.getByLabel("Notes");
+    await notes.fill(`${tag} error unsaved`);
+    let blocked = 0;
+    await page.route("**/rest/v1/daily_checks*", async (route) => {
+      if (route.request().method() === "PATCH") {
+        blocked++;
+        await route.fulfill({ status: 503, contentType: "application/json", body: '{"message":"Synthetic save failure"}' });
+      } else {
+        await route.continue();
+      }
+    });
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect.poll(() => blocked).toBe(1);
+    await expect(notes).toHaveValue(`${tag} error unsaved`);
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "The correction could not be saved. Your changes are still here; try again.",
+    );
+    expect(dailyRow("error")).toEqual(before);
+  });
+
+  test("feeding consumption sets, preserves, and clears the checked timestamp", async ({ page }) => {
+    const feedingRow = () => dbQuery(`select id, tank_id, animal_id, food_catalog_id, amount_value,
+      fed_at, recorded_by, data_source, entered_at, consumption_status, consumption_checked_at, notes
+      from core.feeding_logs where id = ${ids.feeding}`)[0];
+    const before = feedingRow();
+    expect(before.consumption_status).toBeNull();
+    expect(before.consumption_checked_at).toBeNull();
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await openEntry(page, "feeding", "feeding");
+    const dialog = page.getByRole("dialog");
+    async function setConsumption(label: string) {
+      await dialog.getByRole("button", { name: "Edit record" }).click();
+      await dialog.getByLabel("Consumption").selectOption({ label });
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+    }
+    const started = Date.now();
+    await setConsumption("Full");
+    const checked = feedingRow();
+    expect(checked.consumption_status).toBe("full");
+    const checkedTime = Date.parse(String(checked.consumption_checked_at));
+    expect(checkedTime).toBeGreaterThanOrEqual(started - 10_000);
+    expect(checkedTime).toBeLessThanOrEqual(Date.now() + 10_000);
+    expect({ ...checked, consumption_status: null, consumption_checked_at: null }).toEqual(before);
+    await setConsumption("Partial");
+    const corrected = feedingRow();
+    expect(corrected).toEqual({ ...checked, consumption_status: "partial" });
+    await setConsumption("Not checked");
+    expect(feedingRow()).toEqual(before);
+    expect(dbQuery(`select id from core.feeding_logs where notes = ${sqlLiteral(`${tag} feeding`)}`)).toHaveLength(1);
+  });
+
+  test("Star correction uses the RPC and preserves catalog and provenance", async ({ page }) => {
+    const treatmentRow = () => dbQuery(`select id, animal_id, tank_id, catalog_id, treatment_type,
+      amount, unit, concentration, concentration_unit, administered_at, recorded_by, data_source,
+      entered_at, notes from core.star_treatments where id = ${ids.star}`)[0];
+    const before = treatmentRow();
+    const catalogBefore = dbQuery(`select * from core.star_treatment_catalog where id = ${before.catalog_id}`)[0];
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await openEntry(page, "star_treatment", "star");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Edit record" }).click();
+    await dialog.getByLabel("Amount", { exact: true }).fill("6");
+    await dialog.getByLabel("Notes").fill(`${tag} star corrected`);
+    const request = page.waitForRequest((req) => req.method() === "POST"
+      && new URL(req.url()).pathname === "/rest/v1/rpc/update_star_treatment");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    const rpc = await request;
+    expect(rpc.postDataJSON().p_treatment_id).toBe(ids.star);
+    await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+    const after = treatmentRow();
+    expect(Number(after.amount)).toBe(6);
+    expect({ ...after, amount: before.amount }).toEqual({ ...before, notes: `${tag} star corrected` });
+    expect(dbQuery(`select * from core.star_treatment_catalog where id = ${before.catalog_id}`)[0]).toEqual(catalogBefore);
   });
 });

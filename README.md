@@ -15,6 +15,9 @@ sea star health/SSWD symptom onset over time, plus clean exports for research.
 - A Home dashboard for daily completion/activity and a Systems dashboard for chemistry
   trends, comparisons, and operational highlights.
 - URL-backed Daily Operations forms and a filtered Star treatment correction surface.
+- History filters, CSV exports, and single-record corrections: Admins/Technicians can
+  correct any record, Volunteers their own, and Viewers remain read-only. Event date/time
+  is correctable; location, animal, and provenance (including entry time) stay unchanged.
 - A reviewed one-time Graham CSV import bundle kept separate from repeatable migrations.
 
 Unresolved requirements and staff decisions that constrain implementation are recorded in
@@ -49,7 +52,7 @@ verification, and the migration/Postgres skills for SQL. Smoke section IDs below
 | Health observations | [`components/daily-operations/health-observation-form.tsx`](components/daily-operations/health-observation-form.tsx) | [`lib/validation/health-observation.ts`](lib/validation/health-observation.ts) |
 | Chemical additions | [`components/daily-operations/chemical-addition-form.tsx`](components/daily-operations/chemical-addition-form.tsx) | [`lib/validation/chemical-addition.ts`](lib/validation/chemical-addition.ts) |
 | Maintenance logs | [`components/daily-operations/maintenance-log-form.tsx`](components/daily-operations/maintenance-log-form.tsx) | [`lib/validation/maintenance-log.ts`](lib/validation/maintenance-log.ts) |
-| Star treatments | [`app/protected/star-treatments/`](app/protected/star-treatments/), [`components/star-treatments/star-treatment-form.tsx`](components/star-treatments/star-treatment-form.tsx) | [`components/star-treatments/star-treatment-record.tsx`](components/star-treatments/star-treatment-record.tsx), [`lib/validation/star-treatment.ts`](lib/validation/star-treatment.ts) |
+| Star treatments | [`components/star-treatments/star-treatment-form.tsx`](components/star-treatments/star-treatment-form.tsx); browse and correct in History | [`lib/validation/star-treatment.ts`](lib/validation/star-treatment.ts) |
 | Home dashboard | [`app/protected/home/data.ts`](app/protected/home/data.ts), [`app/protected/home/derivations.ts`](app/protected/home/derivations.ts) | [`home-derivations.test.ts`](tests/unit/home-derivations.test.ts); smoke `daily-operations`, `feeding-schedules` |
 | Systems dashboard | [`app/protected/systems/data.ts`](app/protected/systems/data.ts), [`lib/systems/snapshot.ts`](lib/systems/snapshot.ts) | [`components/systems/`](components/systems/), [`lib/systems/`](lib/systems/), [`system-snapshot.test.ts`](tests/unit/system-snapshot.test.ts), [`route-derivations.test.ts`](tests/unit/route-derivations.test.ts); smoke `systems-trends`, `feeding-schedules` |
 | ISeaU patients and comparison | [`app/protected/iseau/data.ts`](app/protected/iseau/data.ts) (Supabase reads), [`lib/iseau/data.ts`](lib/iseau/data.ts) (patient/time/location rules) | [`components/iseau/`](components/iseau/), [`iseau-data.test.ts`](tests/unit/iseau-data.test.ts); smoke `daily-operations` includes ISeaU visibility |

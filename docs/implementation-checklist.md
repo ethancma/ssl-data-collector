@@ -24,7 +24,7 @@ Do not invent values marked **BLOCKED**. Lab context and staff questions live in
   by Admins/Technicians with no seeded numeric defaults. Salinity is part of the weekly
   panel and uses `ppt`.
 - Volunteer permissions are lab-wide read/create, update only their own entries without
-  time/provenance-source restrictions, and no delete. Star treatments exclude Viewer access.
+  time/provenance-source restrictions, and no delete. Viewers can read Star treatments.
 
 ## Health Photos And Follow-Ups
 

@@ -226,7 +226,7 @@ export function StarTreatmentForm({
           Log another treatment
         </Button>
         <Button asChild variant="outline">
-          <AppLink href="/protected/star-treatments">View treatments</AppLink>
+          <AppLink href="/protected/history?dataset=star_treatment">View treatments</AppLink>
         </Button>
       </BatchSuccessCard>
     );
@@ -414,7 +414,7 @@ export function StarTreatmentForm({
                 : `Save ${includedCount} ${includedCount === 1 ? "treatment" : "treatments"}`}
             </Button>
             <Button asChild variant="outline">
-              <AppLink href="/protected/star-treatments">View treatments</AppLink>
+              <AppLink href="/protected/history?dataset=star_treatment">View treatments</AppLink>
             </Button>
           </div>
         </HydratedForm>

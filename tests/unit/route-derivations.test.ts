@@ -7,12 +7,6 @@ import {
   deriveStarTreatmentScope,
   type DailyOperationsSourceData,
 } from "@/app/protected/daily-operations/derivations";
-import {
-  deriveStarTreatmentCatalog,
-  deriveStarTreatmentRecords,
-  parseStarTreatmentFilters,
-  type StarTreatmentRow,
-} from "@/app/protected/star-treatments/derivations";
 
 const source: DailyOperationsSourceData = {
   systems: [
@@ -109,76 +103,4 @@ test("keeps only today's pending feedings and skips rows without a tank", () => 
     { id: 1, animalName: "Sitara", systemId: 1 },
     { id: 3, animalName: "Unknown animal", systemId: 2 },
   ]);
-});
-
-test("defaults the treatment filters to the last 30 Pacific days", () => {
-  const filters = parseStarTreatmentFilters({}, "2026-10-03");
-
-  assert.equal(filters.to, "2026-10-03");
-  assert.equal(filters.from, "2026-09-04");
-  assert.equal(filters.animalId, undefined);
-  assert.equal(filters.treatmentType, undefined);
-  assert.ok(filters.fromIso < filters.toExclusiveIso);
-});
-
-test("ignores invalid dates and takes the first repeated query value", () => {
-  const filters = parseStarTreatmentFilters(
-    { from: "2026-02-31", to: ["2026-09-30", "2026-10-01"], animal: ["12", "13"] },
-    "2026-10-03",
-  );
-
-  assert.equal(filters.from, "2026-09-04");
-  assert.equal(filters.to, "2026-09-30");
-  assert.equal(filters.animalId, 12);
-});
-
-test("accepts only known treatment types and numeric animal ids", () => {
-  assert.equal(parseStarTreatmentFilters({ treatment: "probiotics" }, "2026-10-03").treatmentType, "probiotics");
-  assert.equal(parseStarTreatmentFilters({ treatment: "other" }, "2026-10-03").treatmentType, "other");
-  assert.equal(parseStarTreatmentFilters({ treatment: "bogus" }, "2026-10-03").treatmentType, undefined);
-  assert.equal(parseStarTreatmentFilters({ animal: "abc" }, "2026-10-03").animalId, undefined);
-  assert.equal(parseStarTreatmentFilters({ animal: "12abc" }, "2026-10-03").animalId, undefined);
-});
-
-test("sorts the treatment catalog by name and keeps the active flag", () => {
-  const catalog = deriveStarTreatmentCatalog([
-    { id: 2, name: "Reef Dip", default_amount_unit: null, default_concentration_unit: null, is_active: false },
-    { id: 1, name: "Probiotics", default_amount_unit: "mL", default_concentration_unit: "ppm", is_active: true },
-  ]);
-
-  assert.deepEqual(catalog.map((item) => item.name), ["Probiotics", "Reef Dip"]);
-  assert.equal(catalog[1].isActive, false);
-});
-
-test("maps treatment rows, flattening relations and stringifying numerics", () => {
-  const row: StarTreatmentRow = {
-    id: 9,
-    animal_id: 100,
-    tank_id: 10,
-    catalog_id: null,
-    treatment_type: "probiotics",
-    amount: 2.5,
-    unit: "mL",
-    concentration: null,
-    concentration_unit: null,
-    notes: null,
-    administered_at: "2026-10-03T18:00:00Z",
-    recorded_by: 1,
-    data_source: "live",
-    entered_at: "2026-10-03T18:01:00Z",
-    animal: [{ id: 100, name: "Sitara" }],
-    tank: { id: 10, name: "Graham 1", system: [{ id: 1, name: "Graham" }] },
-  };
-  const [record, fallback] = deriveStarTreatmentRecords([
-    row,
-    { ...row, id: 10, animal: null, tank: null },
-  ]);
-
-  assert.equal(record.animalName, "Sitara");
-  assert.equal(record.systemName, "Graham");
-  assert.equal(record.amount, "2.5");
-  assert.equal(record.concentration, null);
-  assert.equal(fallback.animalName, "Star 100");
-  assert.equal(fallback.tankName, "Tank 10");
-  assert.equal(fallback.systemName, "Unknown system");
 });

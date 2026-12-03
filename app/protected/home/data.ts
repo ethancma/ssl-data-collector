@@ -57,7 +57,6 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
     { data: recentHealthObservations, error: recentHealthError },
     { count: healthObservationsToday, error: healthCountError },
     { data: animals, error: animalsError },
-    { count: totalTanks, error: tanksError },
     { data: feedingSchedules, error: feedingSchedulesError },
     { data: tanks, error: tankRowsError },
   ] = await Promise.all([    supabase
@@ -92,7 +91,6 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
       .gte("observed_at", todayStart)
       .lt("observed_at", tomorrowStart),
     supabase.from("animals").select("quantity").eq("status", "active"),
-    supabase.from("tanks").select("id", { count: "exact", head: true }),
     supabase.from("feeding_schedules").select("system_id, tank_position, size_liters, weekdays, updated_at"),
     supabase.from("tanks").select("id, system_id, name"),
   ]);
@@ -106,7 +104,6 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
     recentHealthError ??
     healthCountError ??
     animalsError ??
-    tanksError ??
     feedingSchedulesError ??
     tankRowsError;
 
@@ -125,7 +122,7 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
       recentHealthObservations: recentHealthObservations ?? [],
       healthObservationsToday: healthObservationsToday ?? 0,
       animals: animals ?? [],
-      totalTanks: totalTanks ?? 0,
+      totalTanks: tanks?.length ?? 0,
     },
   };
 }

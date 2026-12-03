@@ -28,7 +28,7 @@ Examples: a new table/column, an RLS policy change, the CSV import or paper-back
 - Verify directly in the Supabase dashboard (table editor, RLS policy check) — don't trust
   the app UI alone.
 - Re-verify all four roles (Admin/Technician/Volunteer/Viewer) behave as intended, not
-  just Admin, including feature-specific exceptions such as Viewer having no Star
+  just Admin, including feature-specific exceptions such as Viewer having read-only Star
   treatment access.
 - Require a preview deployment before merge.
 

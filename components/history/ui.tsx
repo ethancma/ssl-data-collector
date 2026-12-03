@@ -1,7 +1,7 @@
 "use client";
 
 import { HydratedForm } from "@/components/forms/hydrated-form";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Download, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Download, Pencil, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { CompactSelect, FILTER_BOX_CLASS, FilterToggle, Sheet } from "@/components/ui/app-primitives";
@@ -14,6 +14,7 @@ import {
 import { HISTORY_PAGE_SIZE, RANGE_OPTIONS, type HistoryRange } from "@/lib/history/params";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { HistoryEditForm } from "./history-edit-form";
 import type { HistoryState } from "./use-history";
 
 const OUT_OF_RANGE_TEXT = "font-medium text-amber-600 dark:text-amber-400";
@@ -43,10 +44,10 @@ function OptionList<T extends string>({ id, options, active, value, empty, onCho
 }
 
 // Type to filter; the first match is highlighted, so Enter or Tab fills it in.
-function DatasetCombobox({ value, canViewStar, onChange }: { value: HistoryDataset | "all"; canViewStar: boolean; onChange: (value: HistoryDataset | "all") => void }) {
+function DatasetCombobox({ value, onChange }: { value: HistoryDataset | "all"; onChange: (value: HistoryDataset | "all") => void }) {
   const options: Choice<HistoryDataset | "all">[] = [
     { value: "all", label: "All datasets" },
-    ...HISTORY_DATASETS.filter((dataset) => canViewStar || dataset !== "star_treatment").map((dataset) => ({ value: dataset, label: DATASET_LABELS[dataset] })),
+    ...HISTORY_DATASETS.map((dataset) => ({ value: dataset, label: DATASET_LABELS[dataset] })),
   ];
   const selected = options.find((option) => option.value === value) ?? options[0];
   const id = useId();
@@ -118,7 +119,7 @@ export function FilterBar({ h }: { h: HistoryState }) {
   const moreFiltersLabel = `${moreOpen ? "Fewer" : "More"} filters${secondaryCount ? ` · ${secondaryCount}` : ""}`;
   return <div className="filter-toolbar space-y-3">
     <div className={cn("filter-grid", moreOpen && "is-open")}>
-      <DatasetCombobox value={params.dataset} canViewStar={h.canViewStar} onChange={(value) => update({ dataset: value, sort: null, dir: null, oor: null })} />
+      <DatasetCombobox value={params.dataset} onChange={(value) => update({ dataset: value, sort: null, dir: null, oor: null })} />
       <CompactSelect<HistoryRange> label="Date range" value={params.range} onChange={(value) => update(value === "custom" ? { range: value, from: params.from, to: params.to } : { range: value, from: null, to: null })} options={[...RANGE_OPTIONS]} />
       {params.range === "custom" && (["from", "to"] as const).map((key) => <input key={key} type="date" aria-label={key === "from" ? "From date" : "To date"} value={params[key]}
         onChange={(event) => event.target.value && update({ [key]: event.target.value })} className={cn(FILTER_BOX_CLASS, "px-3", focusClass)} />)}
@@ -292,19 +293,54 @@ function RowPhotos({ id }: { id: number }) {
 
 export function RowDetail({ h }: { h: HistoryState }) {
   const row = h.openRow;
+  const [editing, setEditing] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const activeKey = row ? rowKey(row) : null;
+  useEffect(() => {
+    setEditing(false);
+    setDirty(false);
+    setSaving(false);
+  }, [activeKey]);
   if (!row) return null;
+  const canEdit = h.canEditAny || (h.canContribute && row.recorded_by !== null && row.recorded_by === h.profileId);
+  const requestClose = () => {
+    if (saving) return;
+    if (editing && dirty && !window.confirm("Discard your unsaved changes?")) return;
+    h.setOpenKey(null);
+  };
+  const cancelEdit = () => {
+    if (saving) return;
+    if (dirty && !window.confirm("Discard your unsaved changes?")) return;
+    setEditing(false);
+    setDirty(false);
+  };
   const fields = detailFields(row);
-  return <Sheet title={`${DATASET_LABELS[row.dataset]} · ${formatHistoryTime(row.occurred_at)}`} onClose={() => h.setOpenKey(null)}>
+  return <Sheet title={`${DATASET_LABELS[row.dataset]} · ${formatHistoryTime(row.occurred_at)}`} onClose={requestClose}>
     {h.openRowStatus === "loading" && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading details…</p>}
     {h.openRowStatus === "error" && <p role="alert" className="mb-4 text-sm text-red-500">Details could not be loaded. Filter by this dataset to see them.</p>}
-    <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-      {fields.map((field) => <div key={field.label}>
-        <dt className="text-sm text-muted-foreground">{field.label}</dt>
-        <dd className={cn("text-lg", field.flag && OUT_OF_RANGE_TEXT)}>{field.value || "—"}{field.flag && <span className="sr-only"> (outside target)</span>}</dd>
-      </div>)}
-      <div><dt className="text-sm text-muted-foreground">Entered</dt><dd className="text-lg">{formatHistoryTime(row.entered_at)}</dd></div>
-      <div className="sm:col-span-2"><dt className="text-sm text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap text-lg">{row.notes || "—"}</dd></div>
-    </dl>
-    {row.dataset === "health_observation" && row.has_photo && <RowPhotos id={row.id} />}
+    {editing
+      ? <HistoryEditForm key={activeKey ?? undefined} row={row} onCancel={cancelEdit} onDirtyChange={setDirty}
+        onSavingChange={setSaving} onSaved={() => { setEditing(false); setDirty(false); h.markCorrectionSaved(rowKey(row)); }} />
+      : <>
+        {canEdit && h.openRowStatus === "ready" && <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">Correct this record. Recorded-by details stay unchanged.</p>
+          <Button type="button" variant="outline" onClick={() => setEditing(true)}>
+            <Pencil aria-hidden="true" />Edit record
+          </Button>
+        </div>}
+        {!canEdit && <p className="mb-5 text-sm text-muted-foreground">
+          {h.canContribute ? "You can edit only entries you recorded." : "This account has view-only access."}
+        </p>}
+        <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+          {fields.map((field) => <div key={field.label}>
+            <dt className="text-sm text-muted-foreground">{field.label}</dt>
+            <dd className={cn("text-lg", field.flag && OUT_OF_RANGE_TEXT)}>{field.value || "—"}{field.flag && <span className="sr-only"> (outside target)</span>}</dd>
+          </div>)}
+          <div><dt className="text-sm text-muted-foreground">Entered</dt><dd className="text-lg">{formatHistoryTime(row.entered_at)}</dd></div>
+          {row.dataset !== "chemical_addition" && <div className="sm:col-span-2"><dt className="text-sm text-muted-foreground">Notes</dt><dd className="whitespace-pre-wrap text-lg">{row.notes || "—"}</dd></div>}
+        </dl>
+        {row.dataset === "health_observation" && row.has_photo && <RowPhotos id={row.id} />}
+      </>}
   </Sheet>;
 }

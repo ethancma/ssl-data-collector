@@ -29,6 +29,7 @@ export function applyHistoryFilters<Q>(query: Q, params: HistoryParams): Q {
     .lt("occurred_at", pacificDayBoundaryToIso(addPacificCalendarDays(params.to, 1)));
   if (params.system !== null) filtered = filtered.eq("system_id", params.system);
   if (params.recorder !== null) filtered = filtered.eq("recorded_by", params.recorder);
+  if (params.animal !== null) filtered = filtered.eq("animal_id", params.animal);
   if (params.source !== null) filtered = filtered.eq("data_source", params.source);
   if (params.outOfRange) filtered = filtered.neq("out_of_range", "{}");
   if (params.q) {

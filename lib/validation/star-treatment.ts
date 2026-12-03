@@ -68,10 +68,6 @@ function refineStarTreatmentMeasurements(
   }
 }
 
-export const starTreatmentEditSchema = z
-  .object(starTreatmentFields)
-  .superRefine(refineStarTreatmentMeasurements);
-
 export const starTreatmentSchema = z
   .object({
     date: z
@@ -85,5 +81,3 @@ export const starTreatmentSchema = z
 
 export type StarTreatmentFormInput = z.input<typeof starTreatmentSchema>;
 export type StarTreatmentFormValues = z.output<typeof starTreatmentSchema>;
-export type StarTreatmentEditInput = z.input<typeof starTreatmentEditSchema>;
-export type StarTreatmentEditValues = z.output<typeof starTreatmentEditSchema>;

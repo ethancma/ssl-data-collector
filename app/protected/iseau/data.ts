@@ -17,8 +17,6 @@ import { treatmentLabel } from "@/lib/systems/activity";
 
 const CHART_WINDOW_DAYS = 60;
 
-type QueryError = { message: string; code?: string };
-
 type SystemRow = IseauSystem;
 type AnimalRow = {
   id: number;
@@ -117,7 +115,6 @@ function emptyData(now: number, systems: IseauSystem[]): IseauData {
     water: [],
     temperatures: [],
     targets: [],
-    treatmentsAvailable: true,
   });
 }
 
@@ -282,18 +279,12 @@ export async function fetchIseauData(): Promise<
         .range(from, to),
     ),
   ]);
-  const treatmentErrors = [
-    treatmentLocationsResult.error,
-    treatmentResult.error,
-  ].filter(
-    (error): error is QueryError => error !== null && error.code !== "42501",
-  );
-  const treatmentsAvailable = treatmentErrors.length === 0;
   const eventError =
     healthResult.error ??
     feedingLocationsResult.error ??
     feedingResult.error ??
-    treatmentErrors[0] ??
+    treatmentLocationsResult.error ??
+    treatmentResult.error ??
     waterResult.error ??
     temperatureResult.error ??
     null;
@@ -302,10 +293,8 @@ export async function fetchIseauData(): Promise<
   const healthRows = healthResult.data ?? [];
   const feedingLocationRows = feedingLocationsResult.data ?? [];
   const feedingRows = feedingResult.data ?? [];
-  const treatmentLocationRows = treatmentsAvailable
-    ? (treatmentLocationsResult.data ?? [])
-    : [];
-  const treatmentRows = treatmentsAvailable ? (treatmentResult.data ?? []) : [];
+  const treatmentLocationRows = treatmentLocationsResult.data ?? [];
+  const treatmentRows = treatmentResult.data ?? [];
   const tankIds = [
     ...new Set([
       ...patientAnimals.map((animal) => animal.tank_id),
@@ -457,7 +446,6 @@ export async function fetchIseauData(): Promise<
       water,
       temperatures,
       targets,
-      treatmentsAvailable,
     }),
   };
 }

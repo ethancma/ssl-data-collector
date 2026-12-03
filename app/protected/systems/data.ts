@@ -130,7 +130,6 @@ export async function fetchAllSystemsDetailData(): Promise<{
         .order("id", { ascending: false })
         .range(from, to),
     ),
-    // Viewers have no read access to star treatments (42501); that one error is tolerated below.
     selectAll((from, to) =>
       supabase
         .from("star_treatments")
@@ -161,7 +160,7 @@ export async function fetchAllSystemsDetailData(): Promise<{
     feedingError ??
     scheduleError ??
     tankError ??
-    (treatmentsError?.code === "42501" ? null : treatmentsError);
+    treatmentsError;
   if (loadError) {
     return { dataBySlug: {}, error: loadError.message };
   }

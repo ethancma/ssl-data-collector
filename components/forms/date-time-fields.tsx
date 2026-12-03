@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 // iOS Safari gives native date/time inputs an intrinsic width that overflows narrow containers.
-const nativePickerClassName = "min-w-0 appearance-none [&::-webkit-date-and-time-value]:text-left";
+export const nativePickerClassName = "min-w-0 appearance-none [&::-webkit-date-and-time-value]:text-left";
 
 export function DateTimeFields({
   idPrefix,
