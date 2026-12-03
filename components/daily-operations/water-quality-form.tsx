@@ -15,6 +15,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DateTimeFields } from "@/components/forms/date-time-fields";
+import {
+  ExistingEntriesNotice,
+  useExistingEntries,
+} from "@/components/daily-operations/existing-entries-notice";
+import { matchingEntries } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -99,6 +104,10 @@ export function WaterQualityForm({
   const watchedValues = watch();
   const phSource = watchedValues.phSource;
   const selectedSystemId = Number(watchedValues.systemId);
+  const existing = useExistingEntries("water_quality", watchedValues.date);
+  const existingMatches = watchedValues.systemId
+    ? matchingEntries(existing.rows, { systemId: selectedSystemId })
+    : [];
 
   const onSubmit = async (values: WaterQualityFormValues) => {
     setServerError(null);
@@ -149,6 +158,7 @@ export function WaterQualityForm({
     }
     reset(freshValues());
     setSaved(true);
+    existing.refresh();
     router.refresh();
   };
 
@@ -186,6 +196,12 @@ export function WaterQualityForm({
               ))}
             </select>
             <FieldError id="water-quality-system-error" message={errors.systemId?.message} />
+            <ExistingEntriesNotice
+              matches={existingMatches}
+              failed={existing.failed}
+              date={existing.date}
+              subject="this system"
+            />
           </div>
 
           <div className="grid gap-2">

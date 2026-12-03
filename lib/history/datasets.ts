@@ -38,6 +38,17 @@ export const DATASET_VIEWS: Record<HistoryDataset | "all", string> = {
   star_treatment: "v_history_star_treatments",
 };
 
+// Base table behind each dataset; History deletes and restores by table name.
+export const DATASET_TABLES: Record<HistoryDataset, string> = {
+  daily_check: "daily_checks",
+  feeding: "feeding_logs",
+  water_quality: "water_quality_readings",
+  chemical_addition: "chemical_additions",
+  health_observation: "health_observations",
+  maintenance: "maintenance_logs",
+  star_treatment: "star_treatments",
+};
+
 export const DATA_SOURCES = ["live", "import", "paper_backfill"] as const;
 export type HistoryDataSource = (typeof DATA_SOURCES)[number];
 export const SOURCE_LABELS: Record<HistoryDataSource, string> = {

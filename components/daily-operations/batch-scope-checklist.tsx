@@ -250,10 +250,13 @@ export function BatchScopeFields({
   batch,
   idPrefix,
   disabled = false,
+  marks,
 }: {
   batch: BatchScope;
   idPrefix: string;
   disabled?: boolean;
+  // Optional "already recorded" note under each animal.
+  marks?: (animalId: number) => string | null;
 }) {
   const { text, scope, eligible, includedIds, excludedIds } = batch;
   const groups = batch.tanks.flatMap((tank) => {
@@ -411,27 +414,35 @@ export function BatchScopeFields({
                   )}
                 </div>
                 <ul className="grid gap-2 sm:grid-cols-2">
-                  {animals.map((animal) => (
-                    <li key={animal.id} className="min-w-0">
-                      <label className={QUICK_PICK_OPTION_CLASS} title={animalOptionLabel(animal)}>
-                        <input
-                          type="checkbox"
-                          className="size-4 shrink-0"
-                          checked={batch.isChecked(animal.id)}
-                          disabled={batch.isRefreshing}
-                          onChange={(event) =>
-                            batch.setChecked([animal.id], event.target.checked)
-                          }
-                        />
-                        <span className={QUICK_PICK_LABEL_CLASS}>{animal.name}</span>
-                        {animal.detail && (
-                          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                            {animal.detail}
-                          </span>
+                  {animals.map((animal) => {
+                    const mark = marks?.(animal.id);
+                    return (
+                      <li key={animal.id} className="min-w-0">
+                        <label className={QUICK_PICK_OPTION_CLASS} title={animalOptionLabel(animal)}>
+                          <input
+                            type="checkbox"
+                            className="size-4 shrink-0"
+                            checked={batch.isChecked(animal.id)}
+                            disabled={batch.isRefreshing}
+                            onChange={(event) =>
+                              batch.setChecked([animal.id], event.target.checked)
+                            }
+                          />
+                          <span className={QUICK_PICK_LABEL_CLASS}>{animal.name}</span>
+                          {animal.detail && (
+                            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                              {animal.detail}
+                            </span>
+                          )}
+                        </label>
+                        {mark && (
+                          <p className="px-3 pt-1 text-xs text-amber-700 dark:text-amber-400">
+                            {mark}
+                          </p>
                         )}
-                      </label>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             );

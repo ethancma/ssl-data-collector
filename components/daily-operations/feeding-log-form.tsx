@@ -16,6 +16,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DateTimeFields } from "@/components/forms/date-time-fields";
+import {
+  ExistingEntriesNotice,
+  useExistingEntries,
+} from "@/components/daily-operations/existing-entries-notice";
+import { matchingEntries, recordedMark } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -124,6 +129,14 @@ export function FeedingLogForm({
   });
 
   const catalogId = watch("catalogId");
+  const existing = useExistingEntries("feeding", watch("date"));
+  const eligibleIds = new Set(batch.eligible.map((animal) => animal.id));
+  const existingMatches = existing.rows.filter(
+    (row) => row.animal_id !== null && eligibleIds.has(row.animal_id),
+  );
+  const animalMark = (animalId: number) =>
+    recordedMark(matchingEntries(existingMatches, { animalId }));
+  const fedAnimalCount = new Set(existingMatches.map((row) => row.animal_id)).size;
   const selectedFood = catalogs.find((item) => String(item.id) === catalogId);
 
   useEffect(() => {
@@ -186,6 +199,7 @@ export function FeedingLogForm({
   };
 
   const logAnother = () => {
+    existing.refresh();
     reset(defaultValues());
     requestId.reset();
     batch.selectAnimal("");
@@ -225,7 +239,19 @@ export function FeedingLogForm({
             errors={{ date: errors.date?.message, time: errors.time?.message }}
           />
 
-          <BatchScopeFields batch={batch} idPrefix="feeding" disabled={isSubmitting} />
+          <BatchScopeFields
+            batch={batch}
+            idPrefix="feeding"
+            disabled={isSubmitting}
+            marks={animalMark}
+          />
+
+          <ExistingEntriesNotice
+            matches={existingMatches}
+            failed={existing.failed}
+            date={existing.date}
+            subject={`${fedAnimalCount} of ${batch.eligible.length} animals in this scope`}
+          />
 
           <div
             role="group"

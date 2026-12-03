@@ -1,7 +1,7 @@
 "use client";
 
 import { HydratedForm } from "@/components/forms/hydrated-form";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Download, Pencil, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Download, History as HistoryIcon, Pencil, RotateCcw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { CompactSelect, FILTER_BOX_CLASS, FilterToggle, Sheet } from "@/components/ui/app-primitives";
@@ -11,6 +11,9 @@ import {
   DATASET_LABELS, DATA_SOURCES, HISTORY_DATASETS, SOURCE_LABELS, detailFields, formatHistoryTime,
   type HistoryColumn, type HistoryDataSource, type HistoryDataset, type HistoryRow,
 } from "@/lib/history/datasets";
+import { MAINTENANCE_TASK_LABELS } from "@/lib/config/reference-data";
+import { datasetForTable, recordKey, type DeletedRecord } from "@/lib/history/deletion";
+import { formatPacificDateTime } from "@/lib/pacific-date-time";
 import { HISTORY_PAGE_SIZE, RANGE_OPTIONS, type HistoryRange } from "@/lib/history/params";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -19,10 +22,94 @@ import type { HistoryState } from "./use-history";
 
 const OUT_OF_RANGE_TEXT = "font-medium text-amber-600 dark:text-amber-400";
 const CARD_SKIPPED = new Set(["occurred_at", "data_source", "notes"]);
-const rowKey = (row: HistoryRow) => `${row.dataset}-${row.id}`;
+const rowKey = recordKey;
+const CHECKBOX_CLASS = "h-4 w-4 shrink-0 accent-foreground";
 
 export function HistoryHeader({ h }: { h: HistoryState }) {
-  return <PageHeader title="History" description={h.headline} />;
+  const [deletedOpen, setDeletedOpen] = useState(false);
+  return <div className="flex flex-wrap items-start justify-between gap-4">
+    <PageHeader title="History" description={h.headline} />
+    {h.canEditAny && <Button type="button" variant="outline" className="touch-target rounded-full" onClick={() => setDeletedOpen(true)}>
+      <HistoryIcon aria-hidden="true" />Recently deleted
+    </Button>}
+    {deletedOpen && <RecentlyDeleted h={h} onClose={() => setDeletedOpen(false)} />}
+  </div>;
+}
+
+export function HistoryStatusLine({ h }: { h: HistoryState }) {
+  const message = h.status?.message ?? h.correctionMessage;
+  return <div role="status" aria-live="polite" className="flex min-h-0 flex-wrap items-center gap-3 empty:hidden">
+    {message && <p className={cn("text-sm", h.status?.tone === "error" ? "text-red-500" : "text-green-700 dark:text-green-400")}>{message}</p>}
+    {h.status?.undo && <Button type="button" variant="outline" size="sm" className="touch-target rounded-full" disabled={h.mutating}
+      onClick={() => void h.restoreRecords(h.status?.undo ?? [])}><RotateCcw aria-hidden="true" />Undo</Button>}
+  </div>;
+}
+
+function deletedRecordLabel(record: DeletedRecord) {
+  const dataset = datasetForTable(record.dataset);
+  const where = [record.system_name, record.tank_name, record.animal_name].filter(Boolean).join(", ");
+  const detail = dataset === "maintenance" && record.detail
+    ? MAINTENANCE_TASK_LABELS[record.detail as keyof typeof MAINTENANCE_TASK_LABELS] ?? record.detail
+    : record.detail;
+  return [dataset ? DATASET_LABELS[dataset] : record.dataset, detail, where].filter(Boolean).join(" – ");
+}
+
+// Admins and Technicians bring back anything deleted, by anyone, from the delete audit.
+function RecentlyDeleted({ h, onClose }: { h: HistoryState; onClose: () => void }) {
+  const [records, setRecords] = useState<DeletedRecord[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let current = true;
+    void createClient().rpc("list_deleted_records", { p_limit: 200 }).then(({ data, error: loadError }) => {
+      if (!current) return;
+      setError(loadError ? loadError.message : null);
+      setRecords(loadError ? [] : (data as DeletedRecord[]));
+    });
+    return () => { current = false; };
+  }, [version]);
+  async function restore(record: DeletedRecord) {
+    const dataset = datasetForTable(record.dataset);
+    if (!dataset) return;
+    await h.restoreRecords([{ dataset, id: record.row_id }]);
+    setVersion((value) => value + 1);
+  }
+  return <Sheet title="Recently deleted" onClose={onClose}>
+    <p className="mb-4 text-sm text-muted-foreground">Restore puts a record back with its original time and recorder.</p>
+    {h.status && <p role="status" className={cn("mb-4 text-sm", h.status.tone === "error" ? "text-red-500" : "text-green-700 dark:text-green-400")}>{h.status.message}</p>}
+    {error ? <p role="alert" className="text-sm text-red-500">Deleted records could not be loaded: {error}</p>
+      : records === null ? <RowsSkeleton />
+        : records.length === 0 ? <EmptyNote>No deleted records.</EmptyNote>
+          : <ul aria-label="Deleted records" className="divide-y divide-border">
+            {records.map((record) => <li key={`${record.dataset}-${record.row_id}`} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="break-words text-sm font-medium">{deletedRecordLabel(record)}</p>
+                <p className="text-sm text-muted-foreground">
+                  {record.occurred_at ? `${formatHistoryTime(record.occurred_at)}. ` : ""}Deleted {formatPacificDateTime(record.deleted_at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}{record.deleted_by_name ? ` by ${record.deleted_by_name}` : ""}.
+                </p>
+              </div>
+              <Button type="button" variant="outline" size="sm" className="touch-target rounded-full" disabled={h.mutating}
+                aria-label={`Restore ${deletedRecordLabel(record)}`} onClick={() => void restore(record)}>
+                <RotateCcw aria-hidden="true" />Restore
+              </Button>
+            </li>)}
+          </ul>}
+  </Sheet>;
+}
+
+function SelectionBar({ h }: { h: HistoryState }) {
+  const count = h.selectedRows.length;
+  if (!h.canEditAny || count === 0) return null;
+  return <div role="region" aria-label="Selected entries" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-background px-4 py-2">
+    <p className="text-sm font-medium tabular-nums">{count} selected</p>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="ghost" size="sm" className="touch-target rounded-full" onClick={h.clearSelection}>Clear</Button>
+      <Button type="button" variant="destructive" size="sm" className="touch-target rounded-full" disabled={h.mutating}
+        onClick={() => void h.deleteRecords(h.selectedRows)}>
+        <Trash2 aria-hidden="true" />Delete {count} {count === 1 ? "entry" : "entries"}
+      </Button>
+    </div>
+  </div>;
 }
 
 function SourceBadge({ source }: { source: HistoryDataSource }) {
@@ -210,13 +297,21 @@ export function HistoryTable({ h }: { h: HistoryState }) {
     const active = params.sort === column.key;
     update({ sort: column.key, dir: active ? (params.dir === "asc" ? "desc" : "asc") : column.key === "occurred_at" ? "desc" : "asc" });
   }
+  const pageKeys = h.rows.map(rowKey);
+  const allSelected = pageKeys.length > 0 && h.selectedRows.length === pageKeys.length;
   return <Tile className="space-y-4 p-4 sm:p-6">
+    <SelectionBar h={h} />
     {h.loading ? <RowsSkeleton /> : h.rows.length === 0 ? <EmptyNote>No entries match these filters. Try a wider date range or clear a filter.</EmptyNote> : <>
       <div className="history-results-container">
       <div className="history-results-table overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-sm">
           <thead>
             <tr>
+              {h.canEditAny && <th scope="col" className="w-10 px-3 py-2">
+                <input type="checkbox" aria-label="Select all entries on this page" className={CHECKBOX_CLASS} checked={allSelected}
+                  ref={(input) => { if (input) input.indeterminate = h.selectedRows.length > 0 && !allSelected; }}
+                  onChange={(event) => h.toggleSelected(pageKeys, event.target.checked)} />
+              </th>}
               {columns.map((column) => {
                 const active = params.sort === column.key;
                 const Icon = !active ? ChevronsUpDown : params.dir === "asc" ? ArrowUp : ArrowDown;
@@ -233,6 +328,10 @@ export function HistoryTable({ h }: { h: HistoryState }) {
           </thead>
           <tbody>
             {h.rows.map((row) => <tr key={rowKey(row)} onClick={() => h.setOpenKey(rowKey(row))} className="cursor-pointer even:bg-background/50 hover:bg-background">
+              {h.canEditAny && <td className="w-10 px-3 py-2.5" onClick={(event) => event.stopPropagation()}>
+                <input type="checkbox" aria-label={`Select ${DATASET_LABELS[row.dataset]} entry from ${formatHistoryTime(row.occurred_at)}`} className={CHECKBOX_CLASS}
+                  checked={h.selected.has(rowKey(row))} onChange={(event) => h.toggleSelected([rowKey(row)], event.target.checked)} />
+              </td>}
               {columns.map((column) => {
                 const value = column.text(row);
                 const flagged = column.flag?.(row) ?? false;
@@ -248,7 +347,13 @@ export function HistoryTable({ h }: { h: HistoryState }) {
           </tbody>
         </table>
       </div>
-      <ul className="history-results-cards space-y-2">{h.rows.map((row) => <li key={rowKey(row)}><EntryCard row={row} h={h} columns={columns} /></li>)}</ul>
+      <ul className="history-results-cards space-y-2">{h.rows.map((row) => <li key={rowKey(row)} className="flex items-start gap-3">
+        {h.canEditAny && <label className="touch-target flex shrink-0 items-center p-2 pt-4">
+          <span className="sr-only">Select {DATASET_LABELS[row.dataset]} entry from {formatHistoryTime(row.occurred_at)}</span>
+          <input type="checkbox" className={CHECKBOX_CLASS} checked={h.selected.has(rowKey(row))} onChange={(event) => h.toggleSelected([rowKey(row)], event.target.checked)} />
+        </label>}
+        <div className="min-w-0 flex-1"><EntryCard row={row} h={h} columns={columns} /></div>
+      </li>)}</ul>
       </div>
     </>}
     <Pager h={h} />
@@ -325,9 +430,15 @@ export function RowDetail({ h }: { h: HistoryState }) {
       : <>
         {canEdit && h.openRowStatus === "ready" && <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">Correct this record. Recorded-by details stay unchanged.</p>
-          <Button type="button" variant="outline" onClick={() => setEditing(true)}>
-            <Pencil aria-hidden="true" />Edit record
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditing(true)}>
+              <Pencil aria-hidden="true" />Edit record
+            </Button>
+            {h.canEditAny && <Button type="button" variant="outline" disabled={h.mutating} onClick={() => void h.deleteRecords([{ dataset: row.dataset, id: row.id }])}
+              className="text-red-600 hover:text-red-700 dark:text-red-400">
+              <Trash2 aria-hidden="true" />Delete
+            </Button>}
+          </div>
         </div>}
         {!canEdit && <p className="mb-5 text-sm text-muted-foreground">
           {h.canContribute ? "You can edit only entries you recorded." : "This account has view-only access."}

@@ -3,11 +3,15 @@
  * core.v_history_* / core.v_profile_names views). Covers filter, sort, and paging; the
  * out-of-range filter; CSV export (row count equals the on-screen total, BOM, formula
  * prefix); Star treatments hidden from viewers; and a volunteer seeing another user's
- * recorder name. Rows are seeded through SQL and tagged with RUN_TAG notes so every
+ * recorder name; delete, Undo, and restore for Admins/Technicians (not Volunteers); and the
+ * same-day "already recorded" notice on a form. Rows are seeded through SQL and tagged with RUN_TAG notes so every
  * assertion targets exactly this run's data. Tier 3 (reads views over RLS-protected tables).
  */
 import { expect, test, type Page } from "@playwright/test";
+import { formatHistoryTime } from "../../../../lib/history/datasets";
 import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
   anonRoleClient,
   cleanupStep,
   dbQuery,
@@ -444,5 +448,116 @@ test.describe("History correction", () => {
     expect(Number(after.amount)).toBe(6);
     expect({ ...after, amount: before.amount }).toEqual({ ...before, notes: `${tag} star corrected` });
     expect(dbQuery(`select * from core.star_treatment_catalog where id = ${before.catalog_id}`)[0]).toEqual(catalogBefore);
+  });
+});
+
+test.describe("History delete and restore", () => {
+  test.describe.configure({ mode: "serial" });
+  const tag = `${RUN_TAG}-delete`;
+  const ids: Record<string, number> = {};
+  const times: Record<string, string> = {};
+  let systemId = 0;
+
+  test.beforeAll(() => {
+    const [system] = dbQuery("select id from core.systems order by id limit 1");
+    const [tech] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`);
+    const [volunteer] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(VOLUNTEER_EMAIL)}`);
+    systemId = Number(system.id);
+    for (const [index, [name, recorder]] of ([
+      ["one", tech.id], ["multi a", tech.id], ["multi b", tech.id], ["admin", tech.id], ["volunteer", volunteer.id],
+    ] as const).entries()) {
+      const [row] = dbQuery(`insert into core.daily_checks
+        (system_id, check_type, water_running, temperature, checked_at, recorded_by, data_source, notes)
+        values (${system.id}, 'AM', true, 15, date_trunc('minute', now()) - interval '5 hours' - interval '${index * 7} minutes',
+          ${recorder}, 'import', ${sqlLiteral(`${tag} ${name}`)}) returning id, checked_at`);
+      ids[name] = Number(row.id);
+      times[name] = new Date(row.checked_at as string | Date).toISOString();
+    }
+    dbQuery(`insert into core.water_quality_readings (system_id, tested_at, recorded_by, salinity, notes)
+      values (${system.id}, now(), ${tech.id}, 33, ${sqlLiteral(`${tag} notice`)})`);
+  });
+
+  test.afterAll(async () => {
+    await cleanupStep("delete history delete fixtures", () => {
+      dbQuery(`delete from core.daily_checks where notes like ${sqlLiteral(`${tag}%`)}`);
+      dbQuery(`delete from core.water_quality_readings where notes like ${sqlLiteral(`${tag}%`)}`);
+    });
+  });
+
+  function checkRow(name: string) {
+    return dbQuery(`select id, recorded_by, entered_at, data_source, checked_at, notes
+      from core.daily_checks where id = ${ids[name]}`)[0] ?? null;
+  }
+
+  async function openEntry(page: Page, name: string) {
+    await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(`${tag} ${name}`)}&range=90`);
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await page.locator("tbody tr").getByRole("button").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    return page.getByRole("dialog");
+  }
+
+  test("technician deletes from the detail sheet and Undo restores provenance", async ({ page }) => {
+    const before = checkRow("one");
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    const dialog = await openEntry(page, "one");
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText("1 record deleted.")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(checkRow("one")).toBeNull();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => checkRow("one")).toEqual(before);
+  });
+
+  test("technician deletes several entries and restores one from Recently deleted", async ({ page }) => {
+    const before = checkRow("multi a");
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(`${tag} multi`)}&range=90`);
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+    await page.getByLabel("Select all entries on this page").check();
+    await page.getByRole("region", { name: "Selected entries" }).getByRole("button", { name: "Delete 2 entries" }).click();
+    await expect(page.getByText("2 records deleted.")).toBeVisible();
+    expect([checkRow("multi a"), checkRow("multi b")]).toEqual([null, null]);
+
+    await page.getByRole("button", { name: "Recently deleted" }).click();
+    const deleted = page.getByRole("list", { name: "Deleted records" })
+      .getByRole("listitem").filter({ hasText: formatHistoryTime(times["multi a"]) });
+    await expect(deleted).toHaveCount(1);
+    await deleted.getByRole("button", { name: /^Restore / }).click();
+    await expect.poll(() => checkRow("multi a")).toEqual(before);
+    await expect(deleted).toHaveCount(0);
+    expect(checkRow("multi b")).toBeNull();
+  });
+
+  test("admin can delete a record", async ({ page }) => {
+    await loginAs(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const dialog = await openEntry(page, "admin");
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText("1 record deleted.")).toBeVisible();
+    expect(checkRow("admin")).toBeNull();
+  });
+
+  test("volunteer cannot delete, even their own record", async ({ page }) => {
+    const before = checkRow("volunteer");
+    await loginAs(page, VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    const dialog = await openEntry(page, "volunteer");
+    await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Select all entries on this page")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Recently deleted" })).toHaveCount(0);
+
+    const volunteer = await signInRoleClient(VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    const { error } = await volunteer.rpc("delete_history_records", { p_table: "daily_checks", p_ids: [ids.volunteer] });
+    expect(error).not.toBeNull();
+    expect(checkRow("volunteer")).toEqual(before);
+  });
+
+  test("a form notes entries already recorded today without blocking save", async ({ page }) => {
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await gotoHydrated(page, `/protected/daily-operations?type=water-quality&system=${systemId}`);
+    await expect(page.getByText(/Already recorded today/)).toBeVisible();
+    await page.getByRole("button", { name: "View entries" }).click();
+    await expect(page.getByRole("button", { name: "Hide entries" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Save/ })).toBeEnabled();
   });
 });
