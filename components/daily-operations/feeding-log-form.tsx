@@ -129,11 +129,10 @@ export function FeedingLogForm({
   });
 
   const catalogId = watch("catalogId");
-  const existing = useExistingEntries("feeding", watch("date"));
-  const eligibleIds = new Set(batch.eligible.map((animal) => animal.id));
-  const existingMatches = existing.rows.filter(
-    (row) => row.animal_id !== null && eligibleIds.has(row.animal_id),
-  );
+  const existing = useExistingEntries("feeding", watch("date"), {
+    animalIds: batch.eligible.map((animal) => animal.id),
+  });
+  const existingMatches = existing.rows;
   const animalMark = (animalId: number) =>
     recordedMark(matchingEntries(existingMatches, { animalId }));
   const fedAnimalCount = new Set(existingMatches.map((row) => row.animal_id)).size;

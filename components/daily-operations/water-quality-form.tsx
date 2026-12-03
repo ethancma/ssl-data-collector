@@ -19,7 +19,6 @@ import {
   ExistingEntriesNotice,
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
-import { matchingEntries } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -104,10 +103,9 @@ export function WaterQualityForm({
   const watchedValues = watch();
   const phSource = watchedValues.phSource;
   const selectedSystemId = Number(watchedValues.systemId);
-  const existing = useExistingEntries("water_quality", watchedValues.date);
-  const existingMatches = watchedValues.systemId
-    ? matchingEntries(existing.rows, { systemId: selectedSystemId })
-    : [];
+  const existing = useExistingEntries("water_quality", watchedValues.date,
+    watchedValues.systemId ? { systemId: selectedSystemId } : null);
+  const existingMatches = existing.rows;
 
   const onSubmit = async (values: WaterQualityFormValues) => {
     setServerError(null);

@@ -44,6 +44,27 @@ export function deletedMessage(deleted: number, requested: number) {
   return `${records(deleted)} deleted.${missing > 0 ? ` ${records(missing)} had already been removed.` : ""}`;
 }
 
-export function restoredMessage(restored: number) {
-  return `${records(restored)} restored.`;
+export async function restoreHistoryRecords(
+  targets: HistoryRecordRef[],
+  restore: (target: HistoryRecordRef) => PromiseLike<{ error: { message: string; code?: string } | null }>,
+) {
+  let restored = 0;
+  let alreadyRestored = 0;
+  const remaining: HistoryRecordRef[] = [];
+  const errors = new Set<string>();
+  for (const target of targets) {
+    const { error } = await restore(target);
+    if (!error) restored += 1;
+    else if (error.code === "23505") alreadyRestored += 1;
+    else {
+      remaining.push(target);
+      errors.add(error.message);
+    }
+  }
+  const message = [
+    restored > 0 ? `${records(restored)} restored.` : null,
+    alreadyRestored > 0 ? `${records(alreadyRestored)} had already been restored.` : null,
+    errors.size > 0 ? `Restore failed: ${[...errors].join("; ")}` : null,
+  ].filter(Boolean).join(" ");
+  return { restored, remaining, message };
 }

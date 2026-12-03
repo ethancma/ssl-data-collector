@@ -19,7 +19,6 @@ import {
   ExistingEntriesNotice,
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
-import { matchingEntries } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -85,12 +84,11 @@ export function MaintenanceLogForm({
     defaultValues: freshValues(),
   });
 
-  const existing = useExistingEntries("maintenance", watch("date"));
   const systemId = watch("systemId");
   const taskType = watch("taskType");
-  const existingMatches = systemId
-    ? matchingEntries(existing.rows, { systemId: Number(systemId), taskType })
-    : [];
+  const existing = useExistingEntries("maintenance", watch("date"),
+    systemId ? { systemId: Number(systemId), taskType } : null);
+  const existingMatches = existing.rows;
 
   const onSubmit = async (values: MaintenanceLogFormValues) => {
     setServerError(null);

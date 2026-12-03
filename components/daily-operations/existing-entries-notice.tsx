@@ -3,43 +3,41 @@
 import { ClipboardCheck } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
-import { describeEntry, pacificDayRange } from "@/lib/daily-operations/existing-entries";
-import { DATASET_VIEWS, type HistoryDataset, type HistoryRow } from "@/lib/history/datasets";
+import { describeEntry, loadExistingEntries, pacificDayRange, type EntryMatch, type ExistingEntry } from "@/lib/daily-operations/existing-entries";
+import type { HistoryDataset } from "@/lib/history/datasets";
 import { formatPacificDateTime, getPacificDateString } from "@/lib/pacific-date-time";
 import { createClient } from "@/lib/supabase/client";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 // Everyone's entries for the form's Pacific day, so the notice covers other recorders too.
-export function useExistingEntries(dataset: HistoryDataset, date: string) {
+export function useExistingEntries(dataset: HistoryDataset, date: string, match: EntryMatch | null) {
   const [version, setVersion] = useState(0);
-  const [state, setState] = useState<{ day: string; rows: HistoryRow[]; failed: boolean } | null>(null);
-  const day = `${dataset}:${date}`;
+  const [state, setState] = useState<{ key: string; rows: ExistingEntry[]; failed: boolean } | null>(null);
+  const key = JSON.stringify([dataset, date, match]);
   useEffect(() => {
+    const [dataset, date, match]: [HistoryDataset, string, EntryMatch | null] = JSON.parse(key);
     if (!DATE_PATTERN.test(date)) return;
-    let range: { from: string; to: string };
     try {
-      range = pacificDayRange(date);
+      pacificDayRange(date);
     } catch {
       return;
     }
     let current = true;
-    void createClient()
-      .from(DATASET_VIEWS[dataset])
-      .select("*")
-      .gte("occurred_at", range.from)
-      .lt("occurred_at", range.to)
-      .order("occurred_at", { ascending: false })
-      .limit(1000)
-      .then(({ data, error }) => {
-        if (current) setState({ day: `${dataset}:${date}`, rows: error ? [] : (data as HistoryRow[]), failed: Boolean(error) });
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void loadExistingEntries(createClient(), dataset, date, match, controller.signal).then(({ data, error }) => {
+        if (current) setState({ key, rows: data ?? [], failed: Boolean(error) });
       });
+    }, 200);
     return () => {
       current = false;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [dataset, date, version]);
-  // A refresh keeps showing the same day's rows until the new ones arrive.
-  const loaded = state?.day === day ? state : null;
+  }, [key, version]);
+  // Keep the previous result only while refreshing the exact same filters.
+  const loaded = state?.key === key ? state : null;
   return {
     rows: loaded?.rows ?? [],
     failed: loaded?.failed ?? false,
@@ -60,7 +58,7 @@ export function ExistingEntriesNotice({
   date,
   subject,
 }: {
-  matches: HistoryRow[];
+  matches: ExistingEntry[];
   failed: boolean;
   date: string;
   subject?: string;

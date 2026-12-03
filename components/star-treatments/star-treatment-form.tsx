@@ -127,12 +127,12 @@ export function StarTreatmentForm({
   });
 
   const catalogId = watch("catalogId");
-  const existing = useExistingEntries("star_treatment", watch("date"));
   const treatmentName = watch("treatmentName").trim();
-  const eligibleIds = new Set(batch.eligible.map((animal) => animal.id));
-  const existingMatches = matchingEntries(existing.rows, {
+  const existing = useExistingEntries("star_treatment", watch("date"), {
+    animalIds: batch.eligible.map((animal) => animal.id),
     treatmentType: treatmentName,
-  }).filter((row) => row.animal_id !== null && eligibleIds.has(row.animal_id));
+  });
+  const existingMatches = existing.rows;
   const animalMark = (animalId: number) =>
     recordedMark(matchingEntries(existingMatches, { animalId }));
   const treatedStarCount = new Set(existingMatches.map((row) => row.animal_id)).size;

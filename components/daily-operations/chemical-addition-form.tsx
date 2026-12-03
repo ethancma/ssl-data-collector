@@ -20,7 +20,6 @@ import {
   ExistingEntriesNotice,
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
-import { matchingEntries } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -115,12 +114,11 @@ export function ChemicalAdditionForm({
     defaultValues: freshValues(),
   });
   const catalogId = watch("catalogId");
-  const existing = useExistingEntries("chemical_addition", watch("date"));
   const systemId = watch("systemId");
   const chemicalName = watch("chemicalName").trim();
-  const existingMatches = systemId
-    ? matchingEntries(existing.rows, { systemId: Number(systemId), chemicalName })
-    : [];
+  const existing = useExistingEntries("chemical_addition", watch("date"),
+    systemId ? { systemId: Number(systemId), chemicalName } : null);
+  const existingMatches = existing.rows;
 
   const onChemicalCatalogChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const selectedCatalog = catalogs.find(

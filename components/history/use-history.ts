@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 
 import { buildCsv } from "@/lib/history/csv";
 import { DATASET_TABLES, DATASET_VIEWS, SOURCE_LABELS, columnsFor, type HistoryRow } from "@/lib/history/datasets";
-import { deletedMessage, groupByTable, recordKey, restoredMessage, type HistoryRecordRef } from "@/lib/history/deletion";
+import { deletedMessage, groupByTable, recordKey, restoreHistoryRecords, type HistoryRecordRef } from "@/lib/history/deletion";
 import { DEFAULT_SORT, HISTORY_PAGE_SIZE, type HistoryParams } from "@/lib/history/params";
 import { applyHistoryFilters, applyHistoryOrder } from "@/lib/history/query";
 import { formatPacificDateTime } from "@/lib/pacific-date-time";
@@ -131,17 +131,13 @@ export function useHistory(data: HistoryData) {
     if (!data.canEditAny || targets.length === 0 || mutating) return 0;
     setMutating(true);
     const supabase = createClient();
-    let restored = 0;
-    let failure: string | null = null;
-    for (const target of targets) {
-      const { error } = await supabase.rpc("restore_deleted_record", { p_table: DATASET_TABLES[target.dataset], p_row_id: target.id });
-      if (error) { failure = error.message; break; }
-      restored += 1;
-    }
+    const { restored, remaining, message } = await restoreHistoryRecords(targets, (target) =>
+      supabase.rpc("restore_deleted_record", { p_table: DATASET_TABLES[target.dataset], p_row_id: target.id }));
     setMutating(false);
-    setStatus(failure
-      ? { message: `${restored > 0 ? `${restoredMessage(restored)} ` : ""}Restore failed: ${failure}`, tone: "error", undo: null }
-      : { message: restoredMessage(restored), tone: "success", undo: null });
+    setStatus({
+      message, tone: remaining.length > 0 ? "error" : "success",
+      undo: remaining.length > 0 ? remaining : null,
+    });
     startTransition(() => router.refresh());
     return restored;
   }

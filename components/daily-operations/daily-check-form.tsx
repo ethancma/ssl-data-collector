@@ -18,7 +18,7 @@ import {
   ExistingEntriesNotice,
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
-import { matchingEntries, recordedMark } from "@/lib/daily-operations/existing-entries";
+import { recordedMark } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import {
@@ -115,8 +115,10 @@ export function DailyCheckForm({
 
   const checkType = watch("checkType");
   const temperatureUnit = watch("temperatureUnit");
-  const existing = useExistingEntries("daily_check", watch("date"));
-  const existingMatches = matchingEntries(existing.rows, { checkType });
+  const existing = useExistingEntries("daily_check", watch("date"), {
+    systemIds: systems.map((system) => system.id), checkType,
+  });
+  const existingMatches = existing.rows;
   const checkedSystemCount = new Set(existingMatches.map((row) => row.system_id)).size;
   const systemMark = (systemId: number) =>
     recordedMark(existingMatches.filter((row) => row.system_id === systemId));

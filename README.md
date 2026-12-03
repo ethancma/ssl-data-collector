@@ -17,11 +17,15 @@ sea star health/SSWD symptom onset over time, plus clean exports for research.
 - URL-backed Daily Operations forms and a filtered Star treatment correction surface.
   Each form shows an informational "already recorded" notice for matching entries on the
   same Pacific day; it never blocks saving.
+  Notices query the selected scope and entry type before paging and fetch only display
+  fields, including normalized product/treatment-name matching.
 - History filters, CSV exports, and single-record corrections: Admins/Technicians can
   correct any record, Volunteers their own, and Viewers remain read-only. Event date/time
   is correctable; location, animal, and provenance (including entry time) stay unchanged.
 - Admins/Technicians can delete one or more History records (with Undo) and restore them
   from "Recently deleted"; restores keep the original recorder and entry time.
+  Exact restores retain historical snapshots even if quick picks were retired or renamed
+  or target ranges changed; a partial Undo keeps failed records available for retry.
 - A reviewed one-time Graham CSV import bundle kept separate from repeatable migrations.
 
 Unresolved requirements and staff decisions that constrain implementation are recorded in

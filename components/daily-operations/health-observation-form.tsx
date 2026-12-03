@@ -19,7 +19,6 @@ import {
   ExistingEntriesNotice,
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
-import { matchingEntries } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -100,11 +99,10 @@ export function HealthObservationForm({
   });
 
   const issues = watch("issues");
-  const existing = useExistingEntries("health_observation", watch("date"));
   const animalId = watch("animalId");
-  const existingMatches = animalId
-    ? matchingEntries(existing.rows, { animalId: Number(animalId) })
-    : [];
+  const existing = useExistingEntries("health_observation", watch("date"),
+    animalId ? { animalId: Number(animalId) } : null);
+  const existingMatches = existing.rows;
 
   const onAnimalChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const animal = animals.find((a) => String(a.id) === e.target.value);
