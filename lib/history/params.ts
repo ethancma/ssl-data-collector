@@ -25,6 +25,7 @@ export type HistoryParams = {
   to: string;
   system: number | null;
   recorder: number | null;
+  animal: number | null;
   source: HistoryDataSource | null;
   q: string;
   outOfRange: boolean;
@@ -50,14 +51,13 @@ function positiveInt(value: string | undefined) {
 }
 
 // Every value is whitelisted; anything unknown falls back to the default.
-export function parseHistoryParams(raw: RawSearchParams, today: string, canViewStar: boolean): HistoryParams {
+export function parseHistoryParams(raw: RawSearchParams, today: string): HistoryParams {
   const outOfRange = first(raw.oor) === "1";
   const requested = first(raw.dataset);
-  const allowed = HISTORY_DATASETS.filter((dataset) => canViewStar || dataset !== "star_treatment");
   // Out of range is only defined for water quality, so the filter implies that dataset.
   const dataset: HistoryParams["dataset"] = outOfRange
     ? "water_quality"
-    : allowed.find((candidate) => candidate === requested) ?? "all";
+    : HISTORY_DATASETS.find((candidate) => candidate === requested) ?? "all";
 
   const requestedRange = first(raw.range);
   let range: HistoryRange = RANGE_OPTIONS.find((option) => option.value === requestedRange)?.value ?? "30";
@@ -89,6 +89,7 @@ export function parseHistoryParams(raw: RawSearchParams, today: string, canViewS
     to,
     system: positiveInt(first(raw.system)),
     recorder: positiveInt(first(raw.recorder)),
+    animal: positiveInt(first(raw.animal)),
     source: DATA_SOURCES.find((candidate) => candidate === requestedSource) ?? null,
     q: (first(raw.q) ?? "").trim().slice(0, MAX_SEARCH_LENGTH),
     outOfRange,

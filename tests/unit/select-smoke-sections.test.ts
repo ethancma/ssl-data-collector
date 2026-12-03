@@ -117,9 +117,6 @@ test("maps the reorganized component folders to their sections", () => {
     "sidebar-shell",
   ]);
   assert.deepEqual(selectedIds(["components/auth/login-form.tsx"]), ["auth-admin"]);
-  assert.deepEqual(selectedIds(["components/star-treatments/star-treatment-record.tsx"]), [
-    "star-treatments",
-  ]);
   assert.deepEqual(selectedIds(["components/forms/unit-select.tsx"]), [
     "daily-operations",
     "star-treatments",

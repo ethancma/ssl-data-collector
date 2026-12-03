@@ -119,14 +119,6 @@ function labDateTime(timestamp: string) {
   };
 }
 
-function labDisplayDateTime(timestamp: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: LAB_TIME_ZONE,
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(timestamp));
-}
-
 function probeStarSchema(): SchemaStatus {
   let row: Record<string, unknown> | undefined;
   try {
@@ -135,7 +127,7 @@ function probeStarSchema(): SchemaStatus {
       to_regclass('core.operational_log_audit')::text as operational_log_audit,
       to_regclass('core.star_treatment_catalog')::text as star_treatment_catalog,
       to_regprocedure('core.create_star_treatment(integer,integer,numeric,text,numeric,text,text,text,timestamp with time zone,integer)')::text as create_rpc,
-      to_regprocedure('core.update_star_treatment(integer,text,numeric,text,numeric,text,text,integer)')::text as update_rpc,
+      to_regprocedure('core.update_star_treatment(integer,text,numeric,text,numeric,text,text,integer,timestamp with time zone)')::text as update_rpc,
       to_regprocedure('core.hard_delete_star_treatment(integer)')::text as delete_rpc,
       exists (
         select 1 from pg_trigger
@@ -191,10 +183,6 @@ async function openStarTreatmentForm(
   await page.getByLabel("Treated star").selectOption(String(star.id));
 }
 
-function treatmentArticle(page: Page, treatmentId: number) {
-  return page.locator(`article[data-treatment-id="${treatmentId}"]`);
-}
-
 function expectNoUnexpectedRedirectFailures(failures: string[]) {
   const unexpected = unexpectedRedirectFailures(failures);
   expect(unexpected, failures.join("\n")).toEqual([]);
@@ -214,20 +202,17 @@ test.describe("Star treatments: role visibility and no-access behavior", () => {
   ] as const;
 
   for (const [role, email, password] of visibleRoles) {
-    test(`${role} sees Star treatment and can open its list`, async ({ page }) => {
+    test(`${role} sees Star treatment in Daily Operations`, async ({ page }) => {
       test.skip(!password, `E2E_TEST_${role.toUpperCase()}_PASSWORD not set`);
       const browserFailures = collectBrowserFailures(page);
       await loginAs(page, email, password);
       await page.goto("/protected/daily-operations");
       await expect(page.getByRole("combobox", { name: "Operation" }).locator('option[value="star-treatment"]')).toHaveCount(1);
-      const response = await page.goto("/protected/star-treatments");
-      expect(response?.status()).toBe(200);
-      await expect(page.getByRole("heading", { name: "Star treatments" })).toBeVisible();
       expect(browserFailures, browserFailures.join("\n")).toEqual([]);
     });
   }
 
-  test("Viewer has no Star treatment control and receives not-found on direct access", async ({
+  test("Viewer has no Star treatment control", async ({
     page,
   }) => {
     test.skip(!VIEWER_PASSWORD, "E2E_TEST_VIEWER_PASSWORD not set");
@@ -238,24 +223,13 @@ test.describe("Star treatments: role visibility and no-access behavior", () => {
       page.getByRole("heading", { name: "This page doesn’t exist." }),
     ).toBeVisible();
     await expect(page.locator('option[value="star-treatment"]')).toHaveCount(0);
-    await page.goto("/protected/star-treatments");
-    await expect(
-      page.getByRole("heading", { name: "This page doesn’t exist." }),
-    ).toBeVisible();
     const expectedNotFound = [
-      /^response: 404 GET https?:\/\/[^/]+\/protected\/(daily-operations|star-treatments)/,
+      /^response: 404 GET https?:\/\/[^/]+\/protected\/daily-operations/,
       /^console: Failed to load resource: the server responded with a status of 404/,
     ];
     expectNoUnexpectedRedirectFailures(
       browserFailures.filter((failure) => !expectedNotFound.some((pattern) => pattern.test(failure))),
     );
-  });
-
-  test("signed-out access redirects to login", async ({ page }) => {
-    const browserFailures = collectBrowserFailures(page);
-    await page.goto("/protected/star-treatments");
-    await expect(page).toHaveURL(/\/auth\/login/);
-    expectNoUnexpectedRedirectFailures(browserFailures);
   });
 });
 
@@ -428,7 +402,6 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
   let probioticsCatalogId: number;
   let reefDipCatalogId: number;
   let probioticsId: number;
-  let probioticsAdministeredAt: string;
   let reefDipId: number;
   let customTreatmentId: number;
   let volunteerTreatmentId: number;
@@ -571,7 +544,6 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     expect(row.concentration_unit).toBe("ppm");
     expect(Number(row.recorded_by)).toBe(technicianProfileId);
     expect(row.data_source).toBe("live");
-    probioticsAdministeredAt = String(row.administered_at);
     expect(labDateTime(String(row.administered_at))).toEqual({
       date: today,
       time: PICKED_TIME,
@@ -688,33 +660,6 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     expect(Number(row.recorded_by)).toBe(technicianProfileId);
     expect(row.data_source).toBe("live");
     expect(Date.parse(String(row.entered_at))).not.toBeNaN();
-  });
-
-  test("list display and filters isolate Probiotics, Other, and the selected star", async ({
-    page,
-  }) => {
-    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
-    await page.goto(
-      `/protected/star-treatments?from=${labDateString()}&to=${labDateString()}&animal=${star.id}&treatment=other`,
-    );
-    const customArticle = treatmentArticle(page, customTreatmentId);
-    await expect(customArticle).toBeVisible();
-    await expect(customArticle).toContainText(`${star.name}: E2E Recovery Bath`);
-    await expect(customArticle).toContainText("2.5 mL");
-    await expect(treatmentArticle(page, probioticsId)).toHaveCount(0);
-    await expect(page.getByLabel("Star")).toHaveValue(String(star.id));
-    await expect(page.locator("#treatments-type")).toHaveValue("other");
-
-    await page.locator("#treatments-type").selectOption("probiotics");
-    await page.getByRole("button", { name: "Apply filters" }).click();
-    const probioticsArticle = treatmentArticle(page, probioticsId);
-    await expect(probioticsArticle).toBeVisible();
-    await expect(probioticsArticle).toContainText(`${star.name}: Probiotics`);
-    await expect(probioticsArticle).toContainText("No amount · 10 ppm");
-    await expect(probioticsArticle).toContainText(
-      labDisplayDateTime(probioticsAdministeredAt),
-    );
-    await expect(treatmentArticle(page, customTreatmentId)).toHaveCount(0);
   });
 
   test("built-in Star quick picks reject rename and delete but keep history and allow retirement", async ({
@@ -877,26 +822,19 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
         ?.notes,
     ).toBe(technicianTreatmentBefore.notes);
 
-    await page.goto(
-      `/protected/star-treatments?from=${labDateString()}&to=${labDateString()}&animal=${star.id}&treatment=probiotics`,
+    const { error: ownUpdateError } = await volunteerClient.rpc(
+      "update_star_treatment",
+      {
+        p_treatment_id: volunteerTreatmentId,
+        p_treatment_type: "probiotics",
+        p_amount: null,
+        p_unit: null,
+        p_concentration: 12,
+        p_concentration_unit: "ppm",
+        p_notes: correctedNotes,
+      },
     );
-    const technicianArticle = treatmentArticle(page, probioticsId);
-    await expect(technicianArticle).toBeVisible();
-    await technicianArticle.getByText("View details", { exact: true }).click();
-    await expect(
-      technicianArticle.getByRole("button", { name: "Save correction" }),
-    ).toHaveCount(0);
-    await expect(
-      technicianArticle.getByText("Delete treatment", { exact: true }),
-    ).toHaveCount(0);
-
-    const article = treatmentArticle(page, volunteerTreatmentId);
-    await article.getByText("View details and correct").click();
-    await article.locator(`#treatment-${volunteerTreatmentId}-concentration`).fill("12");
-    await article.locator(`#treatment-${volunteerTreatmentId}-notes`).fill(correctedNotes);
-    await article.getByRole("button", { name: "Save correction" }).click();
-    await expect(article.getByText("Correction saved.")).toBeVisible();
-    await expect(article.getByText("Delete treatment", { exact: true })).toHaveCount(0);
+    expect(ownUpdateError).toBeNull();
 
     const row = dbQuery(`select
       animal_id, tank_id, concentration, notes, administered_at, recorded_by, data_source, entered_at
@@ -932,16 +870,12 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     ).toHaveLength(1);
   });
 
-  test("Admin hard-deletes through the UI", async ({ page }) => {
-    await loginAs(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await page.goto(
-      `/protected/star-treatments?from=${labDateString()}&to=${labDateString()}&animal=${star.id}&treatment=other`,
-    );
-    const article = treatmentArticle(page, customTreatmentId);
-    await article.getByText("View details and correct").click();
-    await article.getByText("Delete treatment", { exact: true }).click();
-    await article.getByRole("button", { name: "Permanently delete treatment" }).click();
-    await expect(article).toHaveCount(0);
+  test("Admin hard-deletes through the RPC", async () => {
+    const adminClient = await signInRoleClient(ADMIN_EMAIL, ADMIN_PASSWORD);
+    const { error } = await adminClient.rpc("hard_delete_star_treatment", {
+      p_treatment_id: customTreatmentId,
+    });
+    expect(error).toBeNull();
 
     expect(
       dbQuery(`select id from core.star_treatments where id = ${customTreatmentId}`),
@@ -960,7 +894,7 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     expect(deleteAudit.new_values).toBeNull();
   });
 
-  test("direct table insert and Viewer SELECT are denied", async () => {
+  test("direct table insert is denied and Viewer can read", async () => {
     const directNotes = `${TAG} forbidden direct insert`;
     const adminClient = await signInRoleClient(ADMIN_EMAIL, ADMIN_PASSWORD);
     const { error: insertError } = await adminClient.from("star_treatments").insert({
@@ -985,8 +919,8 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
       .select("id")
       .eq("id", probioticsId)
       .maybeSingle();
-    expect(selectError).not.toBeNull();
-    expect(data).toBeNull();
+    expect(selectError).toBeNull();
+    expect(data).toEqual({ id: probioticsId });
   });
 
   test("RPC role matrix permits only the designed roles", async () => {

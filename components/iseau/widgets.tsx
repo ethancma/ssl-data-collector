@@ -15,9 +15,11 @@ import {
   type TargetRange,
 } from "@/lib/iseau/data";
 import { cn } from "@/lib/utils";
+import { getPacificDateString } from "@/lib/pacific-date-time";
 import { WATER_QUALITY_PARAMS } from "@/lib/config/reference-data";
 import { SeverityLabel, dateLabel } from "./shared";
 import { EmptyNote, focusClass } from "@/components/ui/app-layout";
+import { AppLink } from "@/components/ui/app-link";
 import { CompactSelect, Sheet } from "@/components/ui/app-primitives";
 import { severityTone } from "./severity-tone";
 
@@ -157,9 +159,12 @@ function TemperatureBody({ star, range, data: appData }: Props) {
 
 function TreatmentsBody({ star, range, data: appData }: Props) {
   const data = starData(star, range, appData);
-  if (!appData.treatmentsAvailable) return <EmptyNote>Treatment history is not available for your role.</EmptyNote>;
-  if (!data.treatments.length) return <EmptyNote>No treatments in this range.</EmptyNote>;
-  return <ol className="divide-y divide-border">{data.treatments.map((entry) => <li key={entry.id} className="grid gap-1 py-5 sm:grid-cols-[9rem_1fr]">
+  const historyHref = `/protected/history?${new URLSearchParams({
+    dataset: "star_treatment", animal: String(star.id), range: "custom",
+    from: getPacificDateString(new Date(data.start)), to: getPacificDateString(new Date(data.end)),
+  })}`;
+  return <div className="space-y-4">
+    {data.treatments.length ? <ol className="divide-y divide-border">{data.treatments.map((entry) => <li key={entry.id} className="grid gap-1 py-5 sm:grid-cols-[9rem_1fr]">
     <time dateTime={new Date(entry.at).toISOString()} className="text-sm font-medium">{dateLabel(entry.at, true)}</time>
     <div>
       <p className="text-sm font-medium">{entry.type}</p>
@@ -172,7 +177,9 @@ function TreatmentsBody({ star, range, data: appData }: Props) {
       </p>
       {entry.notes && <p className="mt-1 text-sm text-muted-foreground">{entry.notes}</p>}
     </div>
-  </li>)}</ol>;
+  </li>)}</ol> : <EmptyNote>No treatments in this range.</EmptyNote>}
+    <AppLink href={historyHref}>Open in History</AppLink>
+  </div>;
 }
 
 const CONSUMPTION_LABELS = {
@@ -255,7 +262,6 @@ function sectionSummary(id: SectionId, star: Star, range: Range, appData: IseauD
         : { value: "No data", caption: "No AM temperature readings" };
     }
     case "treatments": {
-      if (!appData.treatmentsAvailable) return { value: "Unavailable", caption: "Treatment history is not available for your role" };
       const latest = data.treatments[0];
       return latest ? { value: String(data.treatments.length), caption: `Latest: ${latest.type}, ${dateLabel(latest.at)}` } : { value: "None", caption: "No treatments in this range" };
     }
@@ -288,9 +294,7 @@ function SectionPreview({ id, star, range, data: appData }: Props & { id: Sectio
     }
     case "temperature": return <LineChart compact label="System temperature" unit="°C" start={data.start} end={data.end}
       series={{ label: "Temperature", points: data.temperatures.map((entry) => ({ t: entry.at, v: entry.celsius })) }} />;
-    case "treatments": return !appData.treatmentsAvailable
-      ? <span className="text-xs text-muted-foreground">Unavailable for this role</span>
-      : <TimelineStrip start={data.start} end={data.end} label={`${data.treatments.length} treatments`}
+    case "treatments": return <TimelineStrip start={data.start} end={data.end} label={`${data.treatments.length} treatments`}
       items={data.treatments.map((entry) => ({ t: entry.at, tone: TREATMENT }))} />;
     case "feeding": return <FeedingStrip star={star} range={range} data={appData} />;
   }

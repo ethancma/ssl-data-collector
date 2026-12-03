@@ -1,8 +1,8 @@
 # Star Treatments Feature Contract
 
 Use this reference when changing entry, corrections, permissions, or reporting.
-The implementation lives in `components/star-treatments/`,
-`app/protected/star-treatments/`, `lib/validation/star-treatment.ts`, and the
+The implementation lives in `components/star-treatments/`, the History correction editor
+(`components/history/`), `lib/validation/star-treatment.ts`, and the
 Star treatment migrations. It is not a migration or rollout plan.
 
 ## Scope
@@ -61,10 +61,11 @@ in the project-wide append-only operational audit.
 | --- | --- | --- | --- | --- |
 | Admin / Technician | Yes | Yes | Any | Hard delete |
 | Volunteer | Yes | Yes | Own entries only | No |
-| Viewer / unauthenticated | No | No | No | No |
+| Viewer | Yes | No | No | No |
+| Unauthenticated | No | No | No | No |
 
-This is narrower than generic operational-log access: Viewer must not see treatment
-navigation, forms, or data. Inactive users are blocked. UI hiding supplements, never
+Viewers read treatments in History and ISeaU like every other dataset but never see
+treatment forms. Inactive users are blocked. UI hiding supplements, never
 replaces, grants and RLS.
 
 Mutations use narrowly granted RPCs, not direct browser table writes. Each function checks
@@ -98,9 +99,9 @@ Canonical deep link:
 - Use shared 36px (`h-9`) controls, associated field errors, phone-width stacking,
   and keyboard-accessible navigation without inappropriate ARIA tab semantics.
 
-The correction surface supports date, star, and type filters. Immutable fields remain
-read-only. Delete confirmation identifies star, treatment, and time, warns that deletion
-cannot be undone, and is shown only to Admins/Technicians.
+Corrections happen in History like every other dataset (filter with
+`?dataset=star_treatment&animal=<id>`). Immutable fields remain read-only. There is no
+delete in the UI; `core.hard_delete_star_treatment` remains for Admins/Technicians.
 
 ## Reporting and historical data
 

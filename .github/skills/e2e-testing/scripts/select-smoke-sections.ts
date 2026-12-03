@@ -100,7 +100,6 @@ const rules: SelectionRule[] = [
   {
     description: "Star treatment flow",
     matches: (file) =>
-      /^app\/protected\/star-treatments(\/|$)/.test(file) ||
       /^app\/protected\/settings\/quick-picks(\/|$)/.test(file) ||
       /^components\/settings\/quick-pick-catalog-(item|manager)\.tsx$/.test(file) ||
       /^lib\/daily-operations\/quick-pick-catalog(s|-config|-manager)\.ts$/.test(file) ||

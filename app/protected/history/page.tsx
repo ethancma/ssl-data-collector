@@ -11,9 +11,8 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   const profile = await getCurrentProfile();
   if (profile?.status !== "active") notFound();
 
-  const canViewStar = ["admin", "technician", "volunteer"].includes(profile.role);
   const raw = await searchParams;
-  const params = parseHistoryParams(raw, getPacificDateString(), canViewStar);
+  const params = parseHistoryParams(raw, getPacificDateString());
   const result = await loadHistory(params);
 
   if ("pageOutOfRange" in result) {
@@ -32,5 +31,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  return <HistoryView data={{ ...result, params, canViewStar }} />;
+  const canEditAny = profile.role === "admin" || profile.role === "technician";
+  const canContribute = canEditAny || profile.role === "volunteer";
+  return <HistoryView data={{ ...result, params, canContribute, canEditAny, profileId: profile.id }} />;
 }

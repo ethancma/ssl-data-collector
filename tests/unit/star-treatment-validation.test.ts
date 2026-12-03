@@ -5,7 +5,6 @@ import { getPacificDateString } from "@/lib/pacific-date-time";
 import {
   nullableNumber,
   optionalPositiveNumber,
-  starTreatmentEditSchema,
   starTreatmentSchema,
 } from "@/lib/validation/star-treatment";
 
@@ -19,6 +18,10 @@ function validFields() {
     concentrationUnit: "",
     notes: "",
   };
+}
+
+function validEntry() {
+  return { date: getPacificDateString(), time: "09:30", ...validFields() };
 }
 
 type ParseResult = {
@@ -48,14 +51,14 @@ test("nullableNumber preserves blank-as-null conversion", () => {
 });
 
 test("treatment name is required and limited to 100 characters", () => {
-  const emptyName = starTreatmentEditSchema.safeParse({
-    ...validFields(),
+  const emptyName = starTreatmentSchema.safeParse({
+    ...validEntry(),
     treatmentName: "  ",
   });
   assert.equal(issueFor(emptyName, "treatmentName")?.message, "Enter the treatment name");
 
-  const longName = starTreatmentEditSchema.safeParse({
-    ...validFields(),
+  const longName = starTreatmentSchema.safeParse({
+    ...validEntry(),
     treatmentName: "x".repeat(101),
   });
   assert.equal(
@@ -65,30 +68,30 @@ test("treatment name is required and limited to 100 characters", () => {
 });
 
 test("unit fields retain their 50-character limit", () => {
-  const result = starTreatmentEditSchema.safeParse({
-    ...validFields(),
+  const result = starTreatmentSchema.safeParse({
+    ...validEntry(),
     unit: "u".repeat(51),
   });
   assert.equal(issueFor(result, "unit")?.message, "Keep the unit under 50 characters");
 });
 
 test("measurement refinement reports the amount and unit field paths", () => {
-  const missingMeasurements = starTreatmentEditSchema.safeParse({
-    ...validFields(),
+  const missingMeasurements = starTreatmentSchema.safeParse({
+    ...validEntry(),
     treatmentName: "Other treatment",
     amount: "",
     concentration: "",
   });
   assert.equal(issueFor(missingMeasurements, "amount")?.message, "Enter an amount or concentration");
 
-  const missingAmountUnit = starTreatmentEditSchema.safeParse({
-    ...validFields(),
+  const missingAmountUnit = starTreatmentSchema.safeParse({
+    ...validEntry(),
     unit: "",
   });
   assert.equal(issueFor(missingAmountUnit, "unit")?.message, "Enter an amount unit");
 
-  const missingConcentrationUnit = starTreatmentEditSchema.safeParse({
-    ...validFields(),
+  const missingConcentrationUnit = starTreatmentSchema.safeParse({
+    ...validEntry(),
     concentration: "2",
     concentrationUnit: "",
   });
@@ -126,13 +129,4 @@ test("create schema requires today's date and an HH:mm time", () => {
     ...validFields(),
   });
   assert.equal(issueFor(badTime, "time")?.message, "Enter a valid time");
-});
-
-test("edit schema does not validate create-only date and time fields", () => {
-  const result = starTreatmentEditSchema.safeParse({
-    ...validFields(),
-    date: "not-a-date",
-    time: "not-a-time",
-  });
-  assert.equal(result.success, true);
 });

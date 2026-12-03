@@ -20,7 +20,9 @@ export type HistoryData = {
   outOfRange: number | null;
   systems: HistoryOption[];
   recorders: HistoryOption[];
-  canViewStar: boolean;
+  canContribute: boolean;
+  canEditAny: boolean;
+  profileId: number;
 };
 
 // PostgREST returns at most this many rows per request (max_rows in supabase/config.toml).
@@ -38,7 +40,14 @@ export function useHistory(data: HistoryData) {
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [correctionMessage, setCorrectionMessage] = useState<string | null>(null);
+  const [savedRowKey, setSavedRowKey] = useState<string | null>(null);
   const listedRow = openKey ? data.rows.find((row) => `${row.dataset}-${row.id}` === openKey) : undefined;
+  useEffect(() => {
+    if (savedRowKey && !data.rows.some((row) => `${row.dataset}-${row.id}` === savedRowKey)) {
+      setCorrectionMessage("Saved. This record may have moved or no longer match the current filters.");
+    }
+  }, [data.rows, savedRowKey]);
   // The "All datasets" view only carries shared columns, so load the full row from its own view.
   const needsFullRow = Boolean(listedRow) && params.dataset === "all";
   const [fullRow, setFullRow] = useState<{ key: string; row: HistoryRow | null } | null>(null);
@@ -53,6 +62,8 @@ export function useHistory(data: HistoryData) {
   const loadedRow = fullRow && fullRow.key === openKey ? fullRow : null;
 
   function update(patch: Record<string, string | null>) {
+    setCorrectionMessage(null);
+    setSavedRowKey(null);
     const next = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(patch)) {
       if (value === null || value === "" || URL_DEFAULTS[key] === value) next.delete(key);
@@ -63,7 +74,12 @@ export function useHistory(data: HistoryData) {
   }
 
   function clearAll() {
-    update({ system: null, recorder: null, source: null, q: null, oor: null });
+    update({ system: null, recorder: null, animal: null, source: null, q: null, oor: null });
+  }
+
+  function markCorrectionSaved(key: string) {
+    setSavedRowKey(key);
+    setCorrectionMessage("Correction saved.");
   }
 
   const columns = columnsFor(params.dataset);
@@ -72,6 +88,7 @@ export function useHistory(data: HistoryData) {
   const chips = [
     params.system !== null && { id: "system", label: data.systems.find((system) => system.id === params.system)?.name ?? "System", clear: () => update({ system: null }) },
     params.recorder !== null && { id: "recorder", label: data.recorders.find((recorder) => recorder.id === params.recorder)?.name ?? "Recorder", clear: () => update({ recorder: null }) },
+    params.animal !== null && { id: "animal", label: data.rows.find((row) => row.animal_id === params.animal)?.animal_name ?? "Selected animal", clear: () => update({ animal: null }) },
     params.source !== null && { id: "source", label: SOURCE_LABELS[params.source], clear: () => update({ source: null }) },
     params.q && { id: "q", label: `“${params.q}”`, clear: () => update({ q: null }) },
     params.outOfRange && { id: "oor", label: "Out of range only", clear: () => update({ oor: null }) },
@@ -113,6 +130,7 @@ export function useHistory(data: HistoryData) {
 
   return {
     ...data, update, clearAll, chips, columns, pages, headline, loading: pending,
+    correctionMessage, markCorrectionSaved,
     openRow: needsFullRow ? loadedRow?.row ?? listedRow : listedRow,
     openRowStatus: !needsFullRow ? "ready" as const : !loadedRow ? "loading" as const : loadedRow.row ? "ready" as const : "error" as const,
     setOpenKey,

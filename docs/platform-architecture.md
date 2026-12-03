@@ -237,7 +237,7 @@ The current native-role policy is enforced with Postgres grants, RLS, and RPCs:
 - **Viewer** — read-only across all tables (e.g., PI/researcher).
 - **Unauthenticated** — no access.
 
-Star treatments deliberately narrow this matrix: Viewer has no access, while Volunteer
+Star treatments follow this matrix: Viewer can read, while Volunteer
 can read/create, update only treatments they recorded, and cannot delete. Operational
 updates and deletes are captured in an append-only audit trail; provenance fields remain
 server-owned and immutable. Admins and Technicians can read the audit trail. Storage access

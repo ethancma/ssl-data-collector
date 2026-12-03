@@ -100,7 +100,6 @@ function sources(overrides: Partial<IseauSources> = {}): IseauSources {
       { systemId: null, parameter: "ph", min: 7.5, max: 8.5 },
       { systemId: 20, parameter: "ph", min: 7.8, max: 8.2 },
     ],
-    treatmentsAvailable: true,
     ...overrides,
   };
 }
