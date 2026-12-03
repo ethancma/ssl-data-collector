@@ -34,9 +34,10 @@ description: 'Supabase CLI workflow for the SSL Data Collection project — writ
    suite is required for schema changes (Tier 3).
 
 ## Hosted project: human-only
-Agents never change the hosted schema. `supabase db push`, `migration repair`, and
-`db reset --linked` are blocked by a hook, and so are drops, truncates, and deletes
-attempted any other way (stored connection strings, service-role keys, `psql`).
+Agents never change the hosted schema. A repository hook blocks selected commands,
+including `supabase db push`, `migration repair`, and linked resets; it does not cover
+every possible route to a hosted write. Do not use alternate tools, stored connection
+strings, service-role keys, or direct SQL to bypass this rule.
 
 When hosted needs a change, hand the human:
 1. The exact commands (`npx supabase db push`, any `migration repair --status reverted <v>`).

@@ -14,7 +14,9 @@ Start exploration at the canonical [README file map](README.md#file-map); do not
    and stop only that one.
 3. **A human merges every PR.**
 
-Hooks in `.github/hooks/` enforce these and block hosted-Supabase writes and `.env` edits.
+Hooks in `.github/hooks/` provide partial guardrails for selected commands and edit-tool
+inputs; they are not a complete security boundary. Follow the human-only hosted schema
+rules even when a command is not blocked by a hook.
 
 ## Verify
 

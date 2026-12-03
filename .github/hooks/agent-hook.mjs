@@ -143,10 +143,12 @@ function stop() {
   const digest = hash.digest("hex");
   const stampFile = path.resolve(root(), git("rev-parse", "--git-path", "agent-verify-stamp") ?? ".git/agent-verify-stamp");
   if (existsSync(stampFile) && readFileSync(stampFile, "utf8") === digest) return;
-  writeFileSync(stampFile, digest);
 
   const r = run("npm", ["run", "-s", "verify"], { timeout: 170_000 });
-  if (r.status === 0) return;
+  if (r.status === 0) {
+    writeFileSync(stampFile, digest);
+    return;
+  }
   const tail = `${r.stdout}${r.stderr}`.trim().split("\n").slice(-40).join("\n");
   emit("Stop", {
     decision: "block",
