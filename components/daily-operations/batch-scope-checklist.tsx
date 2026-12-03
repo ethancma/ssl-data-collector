@@ -77,6 +77,55 @@ export function useBatchRequestId() {
   );
 }
 
+// The selected system lives in the URL (`?system=`) and is remembered per log type across visits.
+export function useSystemScope({
+  logType,
+  systems,
+  lastSystemStorageKey,
+}: {
+  logType: "feeding" | "star-treatment" | "health-observation";
+  systems: BatchScopeSystem[];
+  lastSystemStorageKey: string;
+}) {
+  const searchParams = useSearchParams();
+  const restoredSystemRef = useRef(false);
+  const rawSystemId = searchParams.get("system") ?? "";
+  const system = systems.find((option) => String(option.id) === rawSystemId);
+
+  const replaceScopeParams = useCallback(
+    (updates: ScopeParamUpdates) => {
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.set("type", logType);
+      for (const [key, value] of Object.entries(updates)) {
+        if (value) nextParams.set(key, value);
+        else nextParams.delete(key);
+      }
+      window.history.replaceState(null, "", `?${nextParams.toString()}`);
+    },
+    [logType],
+  );
+
+  useEffect(() => {
+    if (restoredSystemRef.current) return;
+    restoredSystemRef.current = true;
+    if (rawSystemId) return;
+    const storedSystemId = window.localStorage.getItem(lastSystemStorageKey);
+    if (systems.some((option) => String(option.id) === storedSystemId)) {
+      replaceScopeParams({ system: storedSystemId, tank: null, animal: null });
+    }
+  }, [lastSystemStorageKey, rawSystemId, replaceScopeParams, systems]);
+
+  return {
+    searchParams,
+    rawSystemId,
+    system,
+    replaceScopeParams,
+    rememberSystem: () => {
+      if (system) window.localStorage.setItem(lastSystemStorageKey, String(system.id));
+    },
+  };
+}
+
 export function useBatchScope({
   logType,
   systems,
@@ -95,16 +144,14 @@ export function useBatchScope({
   onEdit: () => void;
 }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const { searchParams, rawSystemId, system, replaceScopeParams, rememberSystem } =
+    useSystemScope({ logType, systems, lastSystemStorageKey });
   const [isRefreshing, startRefresh] = useTransition();
   const [scopeMessage, setScopeMessage] = useState("");
   const [selectionState, setSelectionState] = useState<BatchSelection>(FRESH_SELECTION);
-  const restoredSystemRef = useRef(false);
 
-  const rawSystemId = searchParams.get("system") ?? "";
   const rawTankId = searchParams.get("tank") ?? "";
   const rawAnimalId = searchParams.get("animal") ?? "";
-  const system = systems.find((option) => String(option.id) === rawSystemId);
   const tank = system
     ? tanks.find((option) => String(option.id) === rawTankId && option.systemId === system.id)
     : undefined;
@@ -129,29 +176,6 @@ export function useBatchScope({
   const animalsInTank = animals.filter((option) => option.tankId === scope.tankId);
   const eligible = eligibleAnimalsForScope(scope, tanks, animals);
   const { includedIds, excludedIds } = splitSelection(eligible, selection);
-
-  const replaceScopeParams = useCallback(
-    (updates: ScopeParamUpdates) => {
-      const nextParams = new URLSearchParams(window.location.search);
-      nextParams.set("type", logType);
-      for (const [key, value] of Object.entries(updates)) {
-        if (value) nextParams.set(key, value);
-        else nextParams.delete(key);
-      }
-      window.history.replaceState(null, "", `?${nextParams.toString()}`);
-    },
-    [logType],
-  );
-
-  useEffect(() => {
-    if (restoredSystemRef.current) return;
-    restoredSystemRef.current = true;
-    if (rawSystemId) return;
-    const storedSystemId = window.localStorage.getItem(lastSystemStorageKey);
-    if (systems.some((option) => String(option.id) === storedSystemId)) {
-      replaceScopeParams({ system: storedSystemId, tank: null, animal: null });
-    }
-  }, [lastSystemStorageKey, rawSystemId, replaceScopeParams, systems]);
 
   useEffect(() => {
     if (rawSystemId && !system) {
@@ -212,17 +236,13 @@ export function useBatchScope({
       setSelectionState(freezeSelectionForRefresh(selection, eligible));
       startRefresh(() => router.refresh());
     },
-    rememberSystem: () => {
-      if (scope.systemId !== null) {
-        window.localStorage.setItem(lastSystemStorageKey, String(scope.systemId));
-      }
-    },
+    rememberSystem,
   };
 }
 
 type BatchScope = ReturnType<typeof useBatchScope>;
 
-function animalOptionLabel(animal: BatchScopeAnimal) {
+export function animalOptionLabel(animal: BatchScopeAnimal) {
   return animal.detail ? `${animal.name} — ${animal.detail}` : animal.name;
 }
 

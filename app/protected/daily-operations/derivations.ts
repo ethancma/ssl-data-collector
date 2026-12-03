@@ -47,10 +47,9 @@ export type DailyOperationsSourceData = {
 export type DailyOperationsOptions = Pick<
   SharedFormData,
   | "systems"
+  | "animalSystems"
+  | "animalTanks"
   | "animals"
-  | "feedingSystems"
-  | "feedingTanks"
-  | "feedingAnimals"
   | "waterQualityTargets"
   | "chemicalCatalog"
   | "foodCatalog"
@@ -74,26 +73,21 @@ export function deriveDailyOperationsOptions(
     name: system.name,
     requiresTemperature: system.requires_temperature,
   }));
-  const animalOptions = source.animals.map((animal) => ({
-    id: animal.id,
-    name: animal.name,
-    tankId: animal.tank_id,
-  }));
   const tankOptions = source.tanks.map((tank) => ({
     id: tank.id,
     name: tank.name,
     systemId: tank.system_id,
   }));
-  const feedingAnimals = source.animals.map((animal) => ({
+  const animalOptions = source.animals.map((animal) => ({
     id: animal.id,
     name: animal.name,
     tankId: animal.tank_id,
     detail: animal.tracking_type === "cohort" ? "Cohort" : undefined,
   }));
-  const feedingTankIds = new Set(feedingAnimals.map((animal) => animal.tankId));
-  const feedingTanks = tankOptions.filter((tank) => feedingTankIds.has(tank.id));
-  const feedingSystemIds = new Set(feedingTanks.map((tank) => tank.systemId));
-  const feedingSystems = systemOptions.filter((system) => feedingSystemIds.has(system.id));
+  const animalTankIds = new Set(animalOptions.map((animal) => animal.tankId));
+  const animalTanks = tankOptions.filter((tank) => animalTankIds.has(tank.id));
+  const animalSystemIds = new Set(animalTanks.map((tank) => tank.systemId));
+  const animalSystems = systemOptions.filter((system) => animalSystemIds.has(system.id));
   const targetOptions = source.waterQualityTargets.flatMap((target) => {
     if (
       !WATER_QUALITY_PARAMETERS.includes(
@@ -138,9 +132,8 @@ export function deriveDailyOperationsOptions(
     systems: systemOptions,
     animals: animalOptions,
     tanks: tankOptions,
-    feedingSystems,
-    feedingTanks,
-    feedingAnimals,
+    animalSystems,
+    animalTanks,
     chemicalCatalog: chemicalCatalogOptions,
     foodCatalog: foodCatalogOptions,
     starTreatmentCatalog: starTreatmentCatalogOptions,
