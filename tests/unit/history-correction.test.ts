@@ -93,6 +93,29 @@ test("correction validation rejects invalid values and skips no-op saves", () =>
   );
 });
 
+test("water quality corrections accept event date and time fields", () => {
+  const result = prepareHistoryCorrection(
+    "water_quality",
+    {
+      ph_source: "manual",
+      notes: "",
+      event_date: "2026-11-30",
+      event_time: "10:30",
+    },
+    new Set(["event_time"]),
+    { tested_at: "2026-11-30T17:00:00.000Z" },
+    "",
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    correction: {
+      kind: "table",
+      table: "water_quality_readings",
+      values: { tested_at: "2026-11-30T18:30:00.000Z" },
+    },
+  });
+});
+
 test("editing health issues clears a spine count when Spine drop is removed", () => {
   const result = prepareHistoryCorrection(
     "health_observation",

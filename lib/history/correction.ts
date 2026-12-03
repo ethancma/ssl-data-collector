@@ -62,6 +62,8 @@ const schemas = {
   water_quality: z.object({
     ph_source: z.enum([...PH_SOURCES, ""]),
     notes,
+    event_date: z.string().optional(),
+    event_time: z.string().optional(),
   }).catchall(optionalFiniteNumber),
   chemical_addition: z.object({
     chemical_name: z.string().trim().min(1, "Enter a chemical name").max(200, "Keep the chemical name under 200 characters"),
