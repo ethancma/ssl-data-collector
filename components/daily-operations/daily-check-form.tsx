@@ -14,6 +14,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DateTimeFields } from "@/components/forms/date-time-fields";
+import {
+  ExistingEntriesNotice,
+  useExistingEntries,
+} from "@/components/daily-operations/existing-entries-notice";
+import { recordedMark } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import {
@@ -110,6 +115,13 @@ export function DailyCheckForm({
 
   const checkType = watch("checkType");
   const temperatureUnit = watch("temperatureUnit");
+  const existing = useExistingEntries("daily_check", watch("date"), {
+    systemIds: systems.map((system) => system.id), checkType,
+  });
+  const existingMatches = existing.rows;
+  const checkedSystemCount = new Set(existingMatches.map((row) => row.system_id)).size;
+  const systemMark = (systemId: number) =>
+    recordedMark(existingMatches.filter((row) => row.system_id === systemId));
   const followUpSystems = systems
     .map((system) => ({
       system,
@@ -211,6 +223,7 @@ export function DailyCheckForm({
     setChecksSaved(false);
     setConsumption({});
     setSaved(true);
+    existing.refresh();
     router.refresh();
   };
 
@@ -253,6 +266,12 @@ export function DailyCheckForm({
                 </Button>
               ))}
             </div>
+            <ExistingEntriesNotice
+              matches={existingMatches}
+              failed={existing.failed}
+              date={existing.date}
+              subject={`the ${checkType} check (${checkedSystemCount} of ${systems.length} ${systems.length === 1 ? "system" : "systems"})`}
+            />
           </div>
 
           <div role="group" aria-labelledby="daily-check-systems-heading" className="grid gap-2">
@@ -309,9 +328,16 @@ export function DailyCheckForm({
                     aria-labelledby={`${idPrefix}-name`}
                     className={`${ROW_GRID_CLASS} border-t border-input px-4 py-3 [&:nth-child(2)]:border-t-0 sm:[&:nth-child(2)]:border-t`}
                   >
-                    <p id={`${idPrefix}-name`} className="text-sm font-medium sm:pt-2">
-                      {system.name}
-                    </p>
+                    <div className="sm:pt-2">
+                      <p id={`${idPrefix}-name`} className="text-sm font-medium">
+                        {system.name}
+                      </p>
+                      {systemMark(system.id) && (
+                        <p className="text-xs text-amber-700 dark:text-amber-400">
+                          {systemMark(system.id)}
+                        </p>
+                      )}
+                    </div>
                     {!system.requiresTemperature ? (
                       <p className="text-sm text-muted-foreground sm:pt-2">
                         <span className="sm:sr-only">Temperature: </span>Not required

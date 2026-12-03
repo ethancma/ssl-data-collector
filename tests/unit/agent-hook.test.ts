@@ -74,6 +74,67 @@ function runHook(event: "pre" | "post", cwd: string, toolArgs: object) {
   });
 }
 
+test("the stop hook retries failed verification and caches only a successful run", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "ssl-agent-hook-test-"));
+  const bin = path.join(directory, "bin");
+  const source = path.join(directory, "src", "change.ts");
+  const verifyCount = path.join(directory, "verify-count");
+  const npm = path.join(bin, "npm");
+  try {
+    mkdirSync(path.dirname(source), { recursive: true });
+    mkdirSync(bin);
+    writeFileSync(source, "export const changed = true;\n");
+    writeFileSync(npm, [
+      "#!/usr/bin/env node",
+      'const fs = require("node:fs");',
+      `const countFile = ${JSON.stringify(verifyCount)};`,
+      'const count = Number(fs.existsSync(countFile) ? fs.readFileSync(countFile, "utf8") : "0") + 1;',
+      'fs.writeFileSync(countFile, String(count));',
+      "process.exitCode = Number(process.env.VERIFY_EXIT_CODE);",
+      "",
+    ].join("\n"), { mode: 0o755 });
+    const init = spawnSync("git", ["init", "-q"], { cwd: directory, encoding: "utf8" });
+    assert.equal(init.status, 0, init.stderr);
+    for (const [key, value] of [["user.name", "Agent Hook Test"], ["user.email", "agent-hook@example.test"]]) {
+      const configResult = spawnSync("git", ["config", key, value], { cwd: directory, encoding: "utf8" });
+      assert.equal(configResult.status, 0, configResult.stderr);
+    }
+    const add = spawnSync("git", ["add", "src/change.ts"], { cwd: directory, encoding: "utf8" });
+    assert.equal(add.status, 0, add.stderr);
+    const commit = spawnSync("git", ["commit", "-qm", "initial"], { cwd: directory, encoding: "utf8" });
+    assert.equal(commit.status, 0, commit.stderr);
+
+    const runStop = (exitCode: number) => spawnSync(process.execPath, [hook, "stop"], {
+      cwd: directory,
+      input: JSON.stringify({ cwd: directory }),
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+        VERIFY_EXIT_CODE: String(exitCode),
+      },
+    });
+
+    writeFileSync(source, "export const changed = false;\n");
+    const failed = runStop(1);
+    assert.equal(failed.status, 0, failed.stderr);
+    assert.match(JSON.parse(failed.stdout).reason, /npm run verify.*failed/i);
+    assert.equal(readFileSync(verifyCount, "utf8"), "1");
+
+    const retried = runStop(0);
+    assert.equal(retried.status, 0, retried.stderr);
+    assert.equal(retried.stdout, "");
+    assert.equal(readFileSync(verifyCount, "utf8"), "2");
+
+    const cached = runStop(1);
+    assert.equal(cached.status, 0, cached.stderr);
+    assert.equal(cached.stdout, "");
+    assert.equal(readFileSync(verifyCount, "utf8"), "2");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("the edit guard blocks environment files inside and outside the repository", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "ssl-agent-hook-test-"));
   const repo = path.join(directory, "repo");

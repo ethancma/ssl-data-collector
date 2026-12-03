@@ -9,15 +9,27 @@ test.describe("sidebar navigation and appearance", () => {
   test.describe.configure({ mode: "serial" });
   test.skip(!TECH_PASSWORD, "E2E_TEST_TECH_PASSWORD not set");
 
-  test("Waves logo navigates Home and sidebar has no separate Home or theme action", async ({
+  test("Logo navigates Home and sidebar has no separate Home or theme action", async ({
     page,
   }) => {
     await login(page);
     await gotoHydrated(page, "/protected/daily-operations");
 
     const homeLogo = page.getByRole("link", { name: "Home" });
+    const expectLogoLoaded = async () => {
+      const image = homeLogo.locator("img");
+      await expect(image).toBeVisible();
+      await expect
+        .poll(() =>
+          image.evaluate((element) =>
+            element instanceof HTMLImageElement ? element.naturalWidth : 0,
+          ),
+        )
+        .toBeGreaterThan(0);
+    };
     await expect(homeLogo).toBeVisible();
     await expect(homeLogo).toHaveAttribute("href", "/protected/home");
+    await expectLogoLoaded();
     await expect(
       page.getByRole("button", { name: /switch to \w+ mode/i }),
     ).toHaveCount(0);
@@ -27,6 +39,7 @@ test.describe("sidebar navigation and appearance", () => {
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
     await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Home" })).toBeVisible();
+    await expectLogoLoaded();
     await expect(
       page.getByRole("button", { name: /switch to \w+ mode/i }),
     ).toHaveCount(0);

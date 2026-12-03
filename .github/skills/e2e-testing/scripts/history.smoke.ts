@@ -3,11 +3,16 @@
  * core.v_history_* / core.v_profile_names views). Covers filter, sort, and paging; the
  * out-of-range filter; CSV export (row count equals the on-screen total, BOM, formula
  * prefix); Star treatments hidden from viewers; and a volunteer seeing another user's
- * recorder name. Rows are seeded through SQL and tagged with RUN_TAG notes so every
+ * recorder name; delete, Undo, and restore for Admins/Technicians (not Volunteers); and the
+ * same-day "already recorded" notice on a form. Rows are seeded through SQL and tagged with RUN_TAG notes so every
  * assertion targets exactly this run's data. Tier 3 (reads views over RLS-protected tables).
  */
 import { expect, test, type Page } from "@playwright/test";
+import { loadExistingEntries } from "../../../../lib/daily-operations/existing-entries";
+import { formatHistoryTime } from "../../../../lib/history/datasets";
 import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
   anonRoleClient,
   cleanupStep,
   dbQuery,
@@ -19,6 +24,7 @@ import {
   sqlLiteral,
   TECH_EMAIL,
   TECH_PASSWORD,
+  todayDateString,
   VIEWER_EMAIL,
   VIEWER_PASSWORD,
   VOLUNTEER_EMAIL,
@@ -444,5 +450,289 @@ test.describe("History correction", () => {
     expect(Number(after.amount)).toBe(6);
     expect({ ...after, amount: before.amount }).toEqual({ ...before, notes: `${tag} star corrected` });
     expect(dbQuery(`select * from core.star_treatment_catalog where id = ${before.catalog_id}`)[0]).toEqual(catalogBefore);
+  });
+});
+
+test.describe("History delete and restore", () => {
+  test.describe.configure({ mode: "serial" });
+  const tag = `${RUN_TAG}-delete`;
+  const ids: Record<string, number> = {};
+  const times: Record<string, string> = {};
+  let systemId = 0;
+
+  test.beforeAll(() => {
+    const [system] = dbQuery("select id from core.systems order by id limit 1");
+    const [tech] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`);
+    const [volunteer] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(VOLUNTEER_EMAIL)}`);
+    systemId = Number(system.id);
+    for (const [index, [name, recorder]] of ([
+      ["one", tech.id], ["multi a", tech.id], ["multi b", tech.id], ["admin", tech.id],
+      ["volunteer", volunteer.id], ["forged", volunteer.id],
+      ["retry a", tech.id], ["retry b", tech.id],
+    ] as const).entries()) {
+      const [row] = dbQuery(`insert into core.daily_checks
+        (system_id, check_type, water_running, temperature, checked_at, recorded_by, data_source, notes)
+        values (${system.id}, 'AM', true, 15, date_trunc('minute', now()) - interval '5 hours' - interval '${index * 7} minutes',
+          ${recorder}, 'import', ${sqlLiteral(`${tag} ${name}`)}) returning id, checked_at`);
+      ids[name] = Number(row.id);
+      times[name] = new Date(row.checked_at as string | Date).toISOString();
+    }
+    dbQuery(`insert into core.water_quality_readings (system_id, tested_at, recorded_by, salinity, notes)
+      values (${system.id}, now(), ${tech.id}, 33, ${sqlLiteral(`${tag} notice`)})`);
+  });
+
+  test.afterAll(async () => {
+    await cleanupStep("delete history delete fixtures", () => {
+      dbQuery(`delete from core.daily_checks where notes like ${sqlLiteral(`${tag}%`)}`);
+      dbQuery(`delete from core.water_quality_readings where notes like ${sqlLiteral(`${tag}%`)}`);
+    });
+  });
+
+  function checkRow(name: string) {
+    return dbQuery(`select id, recorded_by, entered_at, data_source, checked_at, notes
+      from core.daily_checks where id = ${ids[name]}`)[0] ?? null;
+  }
+
+  async function openEntry(page: Page, name: string) {
+    await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(`${tag} ${name}`)}&range=90`);
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await page.locator("tbody tr").getByRole("button").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    return page.getByRole("dialog");
+  }
+
+  test("technician deletes from the detail sheet and Undo restores provenance", async ({ page }) => {
+    const before = checkRow("one");
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    const dialog = await openEntry(page, "one");
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText("1 record deleted.")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(checkRow("one")).toBeNull();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => checkRow("one")).toEqual(before);
+  });
+
+  test("technician deletes several entries and restores one from Recently deleted", async ({ page }) => {
+    const before = checkRow("multi a");
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(`${tag} multi`)}&range=90`);
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+    await page.getByLabel("Select all entries on this page").check();
+    await page.getByRole("region", { name: "Selected entries" }).getByRole("button", { name: "Delete 2 entries" }).click();
+    await expect(page.getByText("2 records deleted.")).toBeVisible();
+    expect([checkRow("multi a"), checkRow("multi b")]).toEqual([null, null]);
+
+    await page.getByRole("button", { name: "Recently deleted" }).click();
+    const deleted = page.getByRole("list", { name: "Deleted records" })
+      .getByRole("listitem").filter({ hasText: formatHistoryTime(times["multi a"]) });
+    await expect(deleted).toHaveCount(1);
+    await deleted.getByRole("button", { name: /^Restore / }).click();
+    await expect.poll(() => checkRow("multi a")).toEqual(before);
+    await expect(deleted).toHaveCount(0);
+    expect(checkRow("multi b")).toBeNull();
+  });
+
+  test("admin can delete a record", async ({ page }) => {
+    await loginAs(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    const dialog = await openEntry(page, "admin");
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText("1 record deleted.")).toBeVisible();
+    expect(checkRow("admin")).toBeNull();
+  });
+
+  test("volunteer cannot delete, even their own record", async ({ page }) => {
+    const before = checkRow("volunteer");
+    await loginAs(page, VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    const dialog = await openEntry(page, "volunteer");
+    await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Select all entries on this page")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Recently deleted" })).toHaveCount(0);
+
+    const volunteer = await signInRoleClient(VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    const { error } = await volunteer.rpc("delete_history_records", { p_table: "daily_checks", p_ids: [ids.volunteer] });
+    expect(error).not.toBeNull();
+    expect(checkRow("volunteer")).toEqual(before);
+  });
+
+  test("altered deleted rows cannot retain another recorder's provenance", async () => {
+    const [snapshot] = dbQuery(`select row_to_json(d) as row from core.daily_checks d where id = ${ids.forged}`);
+    const technician = await signInRoleClient(TECH_EMAIL, TECH_PASSWORD);
+    const { error: deleteError } = await technician.rpc("delete_history_records", {
+      p_table: "daily_checks", p_ids: [ids.forged],
+    });
+    expect(deleteError).toBeNull();
+    const { error: insertError } = await technician.from("daily_checks").insert({
+      ...(snapshot.row as Record<string, unknown>), temperature: 16,
+    });
+    expect(insertError).toBeNull();
+    const restored = checkRow("forged");
+    const [tech] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`);
+    expect(restored.recorded_by).toBe(tech.id);
+    expect(restored.data_source).toBe("live");
+  });
+
+  test("a form notes entries already recorded today without blocking save", async ({ page }) => {
+    const requests: URL[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/v_history_water_quality?")) requests.push(new URL(request.url()));
+    });
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await gotoHydrated(page, `/protected/daily-operations?type=water-quality&system=${systemId}`);
+    await expect(page.getByText(/Already recorded today/)).toBeVisible();
+    await page.getByRole("button", { name: "View entries" }).click();
+    await expect(page.getByRole("button", { name: "Hide entries" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Save/ })).toBeEnabled();
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) {
+      expect(request.searchParams.get("system_id")).toBe(`eq.${systemId}`);
+      expect(request.searchParams.get("select")).not.toContain("*");
+      expect(request.searchParams.get("select")).not.toContain("out_of_range");
+    }
+  });
+
+  test("partial Undo restores other records and retries only the failed record", async ({ page }) => {
+    const before = [checkRow("retry a"), checkRow("retry b")];
+    await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+    await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(`${tag} retry`)}&range=90`);
+    await page.getByLabel("Select all entries on this page").check();
+    await page.getByRole("button", { name: "Delete 2 entries" }).click();
+    await expect(page.getByText("2 records deleted.")).toBeVisible();
+    const attempted: number[] = [];
+    await page.route("**/rpc/restore_deleted_record", async (route) => {
+      const id = Number(route.request().postDataJSON().p_row_id);
+      attempted.push(id);
+      if (id === ids["retry a"] && attempted.length === 1) {
+        await route.fulfill({ status: 503, json: { message: "Retry this restore", code: "TEST_RETRY" } });
+      } else {
+        await route.continue();
+      }
+    });
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByText(/1 record restored\. Restore failed: Retry this restore/)).toBeVisible();
+    expect(checkRow("retry a")).toBeNull();
+    expect(checkRow("retry b")).toEqual(before[1]);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(() => checkRow("retry a")).toEqual(before[0]);
+    expect(attempted).toEqual([ids["retry a"], ids["retry b"], ids["retry a"]]);
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
+  });
+
+  test("restores exact snapshots after catalog renames and retirements", async () => {
+    const technician = await signInRoleClient(TECH_EMAIL, TECH_PASSWORD);
+    const star = findGrahamStar();
+    const [recorder] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(VOLUNTEER_EMAIL)}`);
+    for (const [table, catalog, unitColumn] of [
+      ["feeding_logs", "food_catalog", "default_unit"],
+      ["chemical_additions", "chemical_addition_catalog", "default_unit"],
+      ["star_treatments", "star_treatment_catalog", "default_amount_unit"],
+    ]) {
+      const name = `${tag}-${table}`;
+      const [pick] = dbQuery(`insert into core.${catalog} (name, ${unitColumn})
+        values (${sqlLiteral(name)}, 'mL') returning id`);
+      let rowId: number | null = null;
+      try {
+        const fields = table === "feeding_logs"
+          ? `animal_id, tank_id, food_catalog_id, amount_value, notes`
+          : table === "chemical_additions"
+            ? `system_id, catalog_id, chemical_name, amount, unit`
+            : `animal_id, tank_id, catalog_id, treatment_type, amount, unit, notes`;
+        const values = table === "feeding_logs"
+          ? `${star.id}, ${star.tankId}, ${pick.id}, 1, ${sqlLiteral(name)}`
+          : table === "chemical_additions"
+            ? `${systemId}, ${pick.id}, ${sqlLiteral(name)}, 1, 'mL'`
+            : `${star.id}, ${star.tankId}, ${pick.id}, ${sqlLiteral(name)}, 1, 'mL', ${sqlLiteral(name)}`;
+        const [created] = dbQuery(`insert into core.${table} (${fields}, recorded_by, entered_at, data_source)
+          values (${values}, ${recorder.id}, now() - interval '1 day', 'import') returning id`);
+        rowId = Number(created.id);
+        const snapshot = () => dbQuery(`select to_jsonb(t) as row from core.${table} t where id = ${rowId}`)[0]?.row;
+        const before = snapshot();
+        for (const retired of [false, true]) {
+          dbQuery(`update core.${catalog} set name = ${sqlLiteral(`${name} renamed`)},
+            is_active = ${!retired} where id = ${pick.id}`);
+          const deleted = await technician.rpc("delete_history_records", { p_table: table, p_ids: [rowId] });
+          expect(deleted.error).toBeNull();
+          expect(snapshot()).toBeUndefined();
+          const restored = await technician.rpc("restore_deleted_record", { p_table: table, p_row_id: rowId });
+          expect(restored.error).toBeNull();
+          expect(snapshot()).toEqual(before);
+          if (table !== "feeding_logs") {
+            const normalizedName = name.toUpperCase().replaceAll("-", " _ ");
+            const matches = await loadExistingEntries(technician,
+              table === "chemical_additions" ? "chemical_addition" : "star_treatment",
+              todayDateString(), table === "chemical_additions"
+                ? { systemId, chemicalName: normalizedName }
+                : { animalIds: [star.id], treatmentType: normalizedName });
+            expect(matches.error).toBeNull();
+            expect(matches.data?.map((row) => row.id)).toEqual([rowId]);
+          }
+        }
+        if (table !== "star_treatments") {
+          const live = { ...(before as Record<string, unknown>) };
+          delete live.id;
+          const { error } = await technician.from(table).insert(live);
+          expect(error?.code).toBe("23514");
+        }
+      } finally {
+        if (rowId !== null) dbQuery(`delete from core.${table} where id = ${rowId}`);
+        dbQuery(`delete from core.${catalog} where id = ${pick.id}`);
+      }
+    }
+  });
+
+  test("restores water readings after targets change without weakening new-entry validation", async () => {
+    const technician = await signInRoleClient(TECH_EMAIL, TECH_PASSWORD);
+    const [system] = dbQuery(`insert into core.systems (slug, name, category)
+      values (${sqlLiteral(`${tag}-targets`)}, ${sqlLiteral(`${tag} targets`)}, 'quarantine') returning id`);
+    try {
+      const [recorder] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(VOLUNTEER_EMAIL)}`);
+      dbQuery(`insert into core.water_quality_target_ranges (system_id, parameter_key, min_value, max_value)
+        values (${system.id}, 'salinity', 0, 100)`);
+      const [created] = dbQuery(`insert into core.water_quality_readings (system_id, salinity, recorded_by, data_source)
+        values (${system.id}, 33, ${recorder.id}, 'paper_backfill') returning id`);
+      const snapshot = () => dbQuery(`select to_jsonb(t) as row from core.water_quality_readings t where id = ${created.id}`)[0]?.row;
+      const before = snapshot();
+      dbQuery(`update core.water_quality_target_ranges set max_value = 1 where system_id = ${system.id}`);
+      const deleted = await technician.rpc("delete_history_records", { p_table: "water_quality_readings", p_ids: [created.id] });
+      expect(deleted.error).toBeNull();
+      const forged = await technician.from("water_quality_readings").insert({
+        ...(before as Record<string, unknown>), salinity: 34,
+      });
+      expect(forged.error?.code).toBe("23514");
+      const restored = await technician.rpc("restore_deleted_record", { p_table: "water_quality_readings", p_row_id: created.id });
+      expect(restored.error).toBeNull();
+      expect(snapshot()).toEqual(before);
+      const updated = await technician.from("water_quality_readings").update({ salinity: 34 }).eq("id", created.id);
+      expect(updated.error?.code).toBe("23514");
+      expect(snapshot()).toEqual(before);
+    } finally {
+      dbQuery(`delete from core.water_quality_readings where system_id = ${system.id}`);
+      dbQuery(`delete from core.water_quality_target_ranges where system_id = ${system.id}`);
+      dbQuery(`delete from core.systems where id = ${system.id}`);
+    }
+  });
+
+  test("same-day scope filters return every matching entry beyond the database row limit", async () => {
+    const technician = await signInRoleClient(TECH_EMAIL, TECH_PASSWORD);
+    const [system] = dbQuery(`insert into core.systems (slug, name, category)
+      values (${sqlLiteral(`${tag}-paging`)}, ${sqlLiteral(`${tag} paging`)}, 'quarantine') returning id`);
+    try {
+      const [recorder] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`);
+      const expected = dbQuery(`insert into core.daily_checks (system_id, check_type, water_running, temperature, recorded_by)
+        select ${system.id}, 'AM', true, 15, ${recorder.id} from generate_series(1, 1001) returning id`);
+      dbQuery(`insert into core.daily_checks (system_id, check_type, water_running, temperature, recorded_by, checked_at)
+        values (${system.id}, 'PM', true, 15, ${recorder.id}, now()),
+          (${system.id}, 'AM', true, 15, ${recorder.id}, now() - interval '1 day')`);
+      const result = await loadExistingEntries(technician, "daily_check", todayDateString(), {
+        systemId: Number(system.id), checkType: "AM",
+      });
+      expect(result.error).toBeNull();
+      expect(result.data?.map((row) => row.id)).toEqual(expected.map((row) => Number(row.id)).sort((a, b) => b - a));
+      expect(result.data?.every((row) => row.system_id === Number(system.id) && row.check_type === "AM")).toBe(true);
+    } finally {
+      dbQuery(`delete from core.daily_checks where system_id = ${system.id}`);
+      dbQuery(`delete from core.systems where id = ${system.id}`);
+    }
   });
 });

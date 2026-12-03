@@ -15,6 +15,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DateTimeFields } from "@/components/forms/date-time-fields";
+import {
+  ExistingEntriesNotice,
+  useExistingEntries,
+} from "@/components/daily-operations/existing-entries-notice";
 import { FieldError } from "@/components/forms/field-error";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -95,6 +99,10 @@ export function HealthObservationForm({
   });
 
   const issues = watch("issues");
+  const animalId = watch("animalId");
+  const existing = useExistingEntries("health_observation", watch("date"),
+    animalId ? { animalId: Number(animalId) } : null);
+  const existingMatches = existing.rows;
 
   const onAnimalChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const animal = animals.find((a) => String(a.id) === e.target.value);
@@ -139,6 +147,7 @@ export function HealthObservationForm({
     reset(freshValues());
     rememberSystem();
     setSaved(true);
+    existing.refresh();
     router.refresh();
   };
 
@@ -199,6 +208,12 @@ export function HealthObservationForm({
             <FieldError
               id="health-observation-animal-error"
               message={errors.animalId?.message ?? errors.tankId?.message}
+            />
+            <ExistingEntriesNotice
+              matches={existingMatches}
+              failed={existing.failed}
+              date={existing.date}
+              subject="this animal"
             />
           </div>
 

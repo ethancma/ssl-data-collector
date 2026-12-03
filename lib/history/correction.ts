@@ -8,7 +8,7 @@ import {
   WATER_QUALITY_PARAMS,
 } from "@/lib/config/reference-data";
 import { catalogNameKey } from "@/lib/daily-operations/quick-pick-catalogs";
-import type { HistoryDataset } from "@/lib/history/datasets";
+import { DATASET_TABLES, type HistoryDataset } from "@/lib/history/datasets";
 import { parsePacificInstant } from "@/lib/pacific-date-time";
 import { nullIfBlank } from "@/lib/utils";
 
@@ -101,15 +101,6 @@ const schemas = {
   }),
 };
 
-const TABLES: Record<Exclude<HistoryDataset, "star_treatment">, string> = {
-  daily_check: "daily_checks",
-  feeding: "feeding_logs",
-  water_quality: "water_quality_readings",
-  chemical_addition: "chemical_additions",
-  health_observation: "health_observations",
-  maintenance: "maintenance_logs",
-};
-
 export const EVENT_TIME_COLUMNS: Record<HistoryDataset, string> = {
   daily_check: "checked_at",
   feeding: "fed_at",
@@ -183,7 +174,7 @@ export function prepareHistoryCorrection(
   const tableCorrection = (values: Record<string, CorrectionValue>): HistoryCorrectionResult => {
     if (eventTime.iso) values[eventColumn] = eventTime.iso;
     if (Object.keys(values).length === 0) return { ok: false, message: "No changes to save." };
-    return { ok: true, correction: { kind: "table", table: TABLES[dataset as keyof typeof TABLES], values } };
+    return { ok: true, correction: { kind: "table", table: DATASET_TABLES[dataset], values } };
   };
 
   if (dataset === "daily_check") {

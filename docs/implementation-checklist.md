@@ -24,7 +24,9 @@ Do not invent values marked **BLOCKED**. Lab context and staff questions live in
   by Admins/Technicians with no seeded numeric defaults. Salinity is part of the weekly
   panel and uses `ppt`.
 - Volunteer permissions are lab-wide read/create, update only their own entries without
-  time/provenance-source restrictions, and no delete. Viewers can read Star treatments.
+  time/provenance-source restrictions, and no delete. Admins/Technicians can delete any
+  History record without a reason; the audit table keeps the deleted row so it can be
+  restored with its original provenance. Viewers can read Star treatments.
 
 ## Health Photos And Follow-Ups
 
@@ -66,5 +68,6 @@ attribution. Use the reviewed bundle's own instructions for Graham imports, not 
 schema-rebuild plan. Real-data operations remain human-run Tier 4 work with a fresh backup.
 
 Optional treatment-to-health links require explicit cardinality, permission, and workflow
-decisions. Duplicate-treatment warnings require a staff-approved time window; do not add
-an arbitrary threshold or dosage warning range.
+decisions. Forms show a non-blocking notice for matching entries on the same Pacific day;
+a stricter duplicate-treatment warning still requires a staff-approved time window. Do not
+add an arbitrary threshold or dosage warning range.

@@ -1,6 +1,7 @@
 "use client";
 
 import { AppLink, useLinkStatus } from "@/components/ui/app-link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   Fragment,
@@ -24,7 +25,6 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
-  Waves,
   type LucideIcon,
 } from "lucide-react";
 
@@ -167,7 +167,7 @@ function ExpandedSidebar({
 }: SidebarViewProps) {
   return (
     <div className="flex h-full w-60 flex-col">
-      {/* px-3.5 puts the Waves mark and toggle on the same column as the collapsed rail, so they don't jump. */}
+      {/* px-3.5 puts the home logo and toggle on the same column as the collapsed rail, so they don't jump. */}
       <div className="flex shrink-0 flex-col gap-1 px-3.5 pb-2 pt-3">
         <SidebarLink
           href="/protected/home"
@@ -181,7 +181,7 @@ function ExpandedSidebar({
           )}
         >
           <span className="flex h-11 w-11 shrink-0 items-center justify-center sm:h-9 sm:w-9">
-            <Waves size={20} strokeWidth={2} className="text-primary" />
+            <Image src="/ssl-logo.jpg" alt="" width={32} height={32} className="rounded-full" unoptimized />
           </span>
           <span className="truncate text-sm font-semibold">SSL Data Collection</span>
         </SidebarLink>
@@ -267,7 +267,7 @@ function CollapsedSidebar({
           aria-current={isHomeActive ? "page" : undefined}
           className={cn(iconButtonClassName, isHomeActive && activeClassName)}
         >
-          <Waves size={20} strokeWidth={2} className="text-primary" />
+          <Image src="/ssl-logo.jpg" alt="" width={32} height={32} className="rounded-full" unoptimized />
         </SidebarLink>
         <SidebarToggleButton expanded={overlayOpen} onToggle={onToggleCollapsed} />
       </div>

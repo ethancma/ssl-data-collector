@@ -50,6 +50,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DateTimeFields } from "@/components/forms/date-time-fields";
+import {
+  ExistingEntriesNotice,
+  useExistingEntries,
+} from "@/components/daily-operations/existing-entries-notice";
+import { matchingEntries, recordedMark } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -122,6 +127,15 @@ export function StarTreatmentForm({
   });
 
   const catalogId = watch("catalogId");
+  const treatmentName = watch("treatmentName").trim();
+  const existing = useExistingEntries("star_treatment", watch("date"), {
+    animalIds: batch.eligible.map((animal) => animal.id),
+    treatmentType: treatmentName,
+  });
+  const existingMatches = existing.rows;
+  const animalMark = (animalId: number) =>
+    recordedMark(matchingEntries(existingMatches, { animalId }));
+  const treatedStarCount = new Set(existingMatches.map((row) => row.animal_id)).size;
   const includedCount = batch.includedIds.length;
 
   useEffect(() => {
@@ -205,6 +219,7 @@ export function StarTreatmentForm({
   };
 
   const logAnother = () => {
+    existing.refresh();
     reset(defaultValues());
     requestId.reset();
     batch.selectAnimal("");
@@ -257,6 +272,14 @@ export function StarTreatmentForm({
             batch={batch}
             idPrefix="star-treatment"
             disabled={isSubmitting}
+            marks={animalMark}
+          />
+
+          <ExistingEntriesNotice
+            matches={existingMatches}
+            failed={existing.failed}
+            date={existing.date}
+            subject={`${treatmentName || "this treatment"} (${treatedStarCount} of ${batch.eligible.length} stars in this scope)`}
           />
 
           <div

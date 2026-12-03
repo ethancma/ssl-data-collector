@@ -4,7 +4,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { buildCsv } from "@/lib/history/csv";
-import { DATASET_VIEWS, SOURCE_LABELS, columnsFor, type HistoryRow } from "@/lib/history/datasets";
+import { DATASET_TABLES, DATASET_VIEWS, SOURCE_LABELS, columnsFor, type HistoryRow } from "@/lib/history/datasets";
+import { deletedMessage, groupByTable, recordKey, restoreHistoryRecords, type HistoryRecordRef } from "@/lib/history/deletion";
 import { DEFAULT_SORT, HISTORY_PAGE_SIZE, type HistoryParams } from "@/lib/history/params";
 import { applyHistoryFilters, applyHistoryOrder } from "@/lib/history/query";
 import { formatPacificDateTime } from "@/lib/pacific-date-time";
@@ -30,6 +31,8 @@ const EXPORT_CHUNK = 1000;
 
 const URL_DEFAULTS: Record<string, string> = { dataset: "all", range: "30", system: "all", recorder: "all", source: "all", sort: DEFAULT_SORT, dir: "desc" };
 
+export type HistoryStatus = { message: string; tone: "success" | "error"; undo: HistoryRecordRef[] | null };
+
 const dateLabel = (date: string) => formatPacificDateTime(`${date}T20:00:00Z`, { month: "short", day: "numeric", year: "numeric" });
 
 // The URL is the source of truth: a change rewrites the query string and the server page re-queries.
@@ -42,6 +45,10 @@ export function useHistory(data: HistoryData) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [correctionMessage, setCorrectionMessage] = useState<string | null>(null);
   const [savedRowKey, setSavedRowKey] = useState<string | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [status, setStatus] = useState<HistoryStatus | null>(null);
+  const [mutating, setMutating] = useState(false);
+  const selectedRows = data.canEditAny ? data.rows.filter((row) => selected.has(recordKey(row))) : [];
   const listedRow = openKey ? data.rows.find((row) => `${row.dataset}-${row.id}` === openKey) : undefined;
   useEffect(() => {
     if (savedRowKey && !data.rows.some((row) => `${row.dataset}-${row.id}` === savedRowKey)) {
@@ -64,6 +71,8 @@ export function useHistory(data: HistoryData) {
   function update(patch: Record<string, string | null>) {
     setCorrectionMessage(null);
     setSavedRowKey(null);
+    setStatus(null);
+    setSelected(new Set());
     const next = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(patch)) {
       if (value === null || value === "" || URL_DEFAULTS[key] === value) next.delete(key);
@@ -79,7 +88,58 @@ export function useHistory(data: HistoryData) {
 
   function markCorrectionSaved(key: string) {
     setSavedRowKey(key);
+    setStatus(null);
     setCorrectionMessage("Correction saved.");
+  }
+
+  function toggleSelected(keys: string[], checked: boolean) {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const key of keys) {
+        if (checked) next.add(key);
+        else next.delete(key);
+      }
+      return next;
+    });
+  }
+
+  // One click, no confirm: the status line offers Undo and Recently deleted can restore later.
+  async function deleteRecords(targets: HistoryRecordRef[]) {
+    if (!data.canEditAny || targets.length === 0 || mutating) return;
+    setMutating(true);
+    setCorrectionMessage(null);
+    const supabase = createClient();
+    const deleted: HistoryRecordRef[] = [];
+    let failure: string | null = null;
+    for (const group of groupByTable(targets)) {
+      const { data: ids, error } = await supabase.rpc("delete_history_records", { p_table: group.table, p_ids: group.ids });
+      if (error) { failure = error.message; break; }
+      for (const id of (ids as number[] | null) ?? []) deleted.push({ dataset: group.dataset, id });
+    }
+    setMutating(false);
+    setSelected(new Set());
+    setOpenKey(null);
+    const undo = deleted.length > 0 ? deleted : null;
+    setStatus(failure
+      ? { message: `${deleted.length > 0 ? `${deletedMessage(deleted.length, deleted.length)} ` : ""}Delete failed: ${failure}`, tone: "error", undo }
+      : { message: deletedMessage(deleted.length, targets.length), tone: "success", undo });
+    startTransition(() => router.refresh());
+  }
+
+  // Returns how many records came back, so callers can refresh their own lists.
+  async function restoreRecords(targets: HistoryRecordRef[]) {
+    if (!data.canEditAny || targets.length === 0 || mutating) return 0;
+    setMutating(true);
+    const supabase = createClient();
+    const { restored, remaining, message } = await restoreHistoryRecords(targets, (target) =>
+      supabase.rpc("restore_deleted_record", { p_table: DATASET_TABLES[target.dataset], p_row_id: target.id }));
+    setMutating(false);
+    setStatus({
+      message, tone: remaining.length > 0 ? "error" : "success",
+      undo: remaining.length > 0 ? remaining : null,
+    });
+    startTransition(() => router.refresh());
+    return restored;
   }
 
   const columns = columnsFor(params.dataset);
@@ -131,6 +191,8 @@ export function useHistory(data: HistoryData) {
   return {
     ...data, update, clearAll, chips, columns, pages, headline, loading: pending,
     correctionMessage, markCorrectionSaved,
+    selected, selectedRows, toggleSelected, clearSelection: () => setSelected(new Set()),
+    status, mutating, deleteRecords, restoreRecords,
     openRow: needsFullRow ? loadedRow?.row ?? listedRow : listedRow,
     openRowStatus: !needsFullRow ? "ready" as const : !loadedRow ? "loading" as const : loadedRow.row ? "ready" as const : "error" as const,
     setOpenKey,

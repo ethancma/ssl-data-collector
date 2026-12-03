@@ -16,6 +16,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DateTimeFields } from "@/components/forms/date-time-fields";
+import {
+  ExistingEntriesNotice,
+  useExistingEntries,
+} from "@/components/daily-operations/existing-entries-notice";
 import { FieldError } from "@/components/forms/field-error";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -110,6 +114,11 @@ export function ChemicalAdditionForm({
     defaultValues: freshValues(),
   });
   const catalogId = watch("catalogId");
+  const systemId = watch("systemId");
+  const chemicalName = watch("chemicalName").trim();
+  const existing = useExistingEntries("chemical_addition", watch("date"),
+    systemId ? { systemId: Number(systemId), chemicalName } : null);
+  const existingMatches = existing.rows;
 
   const onChemicalCatalogChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const selectedCatalog = catalogs.find(
@@ -153,6 +162,7 @@ export function ChemicalAdditionForm({
     }
     reset(freshValues());
     setSaved(true);
+    existing.refresh();
     router.refresh();
   };
 
@@ -250,6 +260,13 @@ export function ChemicalAdditionForm({
               />
             </div>
           )}
+
+          <ExistingEntriesNotice
+            matches={existingMatches}
+            failed={existing.failed}
+            date={existing.date}
+            subject={chemicalName ? `${chemicalName} on this system` : "this system"}
+          />
 
           <div className="grid items-start gap-4 sm:grid-cols-2">
             <div className="grid content-start gap-2">
