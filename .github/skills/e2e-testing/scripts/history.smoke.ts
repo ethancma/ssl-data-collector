@@ -464,7 +464,8 @@ test.describe("History delete and restore", () => {
     const [volunteer] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(VOLUNTEER_EMAIL)}`);
     systemId = Number(system.id);
     for (const [index, [name, recorder]] of ([
-      ["one", tech.id], ["multi a", tech.id], ["multi b", tech.id], ["admin", tech.id], ["volunteer", volunteer.id],
+      ["one", tech.id], ["multi a", tech.id], ["multi b", tech.id], ["admin", tech.id],
+      ["volunteer", volunteer.id], ["forged", volunteer.id],
     ] as const).entries()) {
       const [row] = dbQuery(`insert into core.daily_checks
         (system_id, check_type, water_running, temperature, checked_at, recorded_by, data_source, notes)
@@ -550,6 +551,23 @@ test.describe("History delete and restore", () => {
     const { error } = await volunteer.rpc("delete_history_records", { p_table: "daily_checks", p_ids: [ids.volunteer] });
     expect(error).not.toBeNull();
     expect(checkRow("volunteer")).toEqual(before);
+  });
+
+  test("altered deleted rows cannot retain another recorder's provenance", async () => {
+    const [snapshot] = dbQuery(`select row_to_json(d) as row from core.daily_checks d where id = ${ids.forged}`);
+    const technician = await signInRoleClient(TECH_EMAIL, TECH_PASSWORD);
+    const { error: deleteError } = await technician.rpc("delete_history_records", {
+      p_table: "daily_checks", p_ids: [ids.forged],
+    });
+    expect(deleteError).toBeNull();
+    const { error: insertError } = await technician.from("daily_checks").insert({
+      ...(snapshot.row as Record<string, unknown>), temperature: 16,
+    });
+    expect(insertError).toBeNull();
+    const restored = checkRow("forged");
+    const [tech] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`);
+    expect(restored.recorded_by).toBe(tech.id);
+    expect(restored.data_source).toBe("live");
   });
 
   test("a form notes entries already recorded today without blocking save", async ({ page }) => {

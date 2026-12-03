@@ -1,9 +1,7 @@
 -- Admins and Technicians delete History records and restore them from the delete audit.
 -- Deletes stay hard deletes; core.operational_log_audit already keeps each deleted row.
 
--- A restored row keeps its original recorder and entry time. The bypass is self-checking:
--- it applies only to an Admin or Technician re-inserting an id whose DELETE audit has the
--- same provenance, so it can't be used to backdate or reattribute new rows.
+-- Preserve provenance only when the entire row matches the latest deleted snapshot.
 create or replace function core.enforce_log_insert_provenance()
 	returns trigger
 	language plpgsql
@@ -13,6 +11,8 @@ create or replace function core.enforce_log_insert_provenance()
 declare
 	actor_profile_id int;
 	actor_role text;
+	snapshot jsonb;
+	restored_row jsonb;
 begin
 	if auth.uid() is not null then
 		select profile.id, profile.role
@@ -27,19 +27,29 @@ begin
 				using errcode = '42501';
 		end if;
 
-		if actor_role in ('admin', 'technician') and exists (
-			select 1
+		if actor_role in ('admin', 'technician') then
+			select audit.old_values
+			into snapshot
 			from core.operational_log_audit as audit
 			where audit.table_schema = tg_table_schema
 				and audit.table_name = tg_table_name
 				and audit.row_id = new.id
 				and audit.action = 'DELETE'
-				and (audit.old_values ->> 'recorded_by')::int is not distinct from new.recorded_by
-				and (audit.old_values ->> 'entered_at')::timestamptz
-					is not distinct from new.entered_at
-				and audit.old_values ->> 'data_source' is not distinct from new.data_source
-		) then
-			return new;
+			order by audit.occurred_at desc, audit.id desc
+			limit 1;
+
+			if found then
+				execute format(
+					'select to_jsonb(jsonb_populate_record(null::%I.%I, $1))',
+					tg_table_schema, tg_table_name
+				)
+				into restored_row
+				using snapshot;
+
+				if to_jsonb(new) = restored_row then
+					return new;
+				end if;
+			end if;
 		end if;
 
 		new.recorded_by := actor_profile_id;
