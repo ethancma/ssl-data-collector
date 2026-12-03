@@ -38,13 +38,13 @@ const source: DailyOperationsSourceData = {
   ],
 };
 
-test("derives feeding scope from tanks that hold animals and marks cohorts", () => {
+test("derives animal scope from tanks that hold animals and marks cohorts", () => {
   const options = deriveDailyOperationsOptions(source);
 
-  assert.deepEqual(options.feedingTanks.map((tank) => tank.id), [10, 20]);
-  assert.deepEqual(options.feedingSystems.map((system) => system.id), [1, 2]);
+  assert.deepEqual(options.animalTanks.map((tank) => tank.id), [10, 20]);
+  assert.deepEqual(options.animalSystems.map((system) => system.id), [1, 2]);
   assert.deepEqual(
-    options.feedingAnimals.map((animal) => animal.detail),
+    options.animals.map((animal) => animal.detail),
     [undefined, "Cohort"],
   );
 });

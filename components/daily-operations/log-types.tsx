@@ -46,10 +46,9 @@ export type LogType = {
 
 export type SharedFormData = {
   systems: { id: number; name: string; requiresTemperature: boolean }[];
-  animals: { id: number; name: string; tankId: number }[];
-  feedingSystems: BatchScopeSystem[];
-  feedingTanks: BatchScopeTank[];
-  feedingAnimals: BatchScopeAnimal[];
+  animalSystems: BatchScopeSystem[];
+  animalTanks: BatchScopeTank[];
+  animals: BatchScopeAnimal[];
   canManageStarTreatments: boolean;
   starSystems: BatchScopeSystem[];
   starTanks: BatchScopeTank[];
@@ -140,9 +139,9 @@ export function renderLogForm(
     case "feeding":
       return (
         <FeedingLogForm
-          systems={data.feedingSystems}
-          tanks={data.feedingTanks}
-          animals={data.feedingAnimals}
+          systems={data.animalSystems}
+          tanks={data.animalTanks}
+          animals={data.animals}
           catalogs={data.foodCatalog}
           catalogLoadError={data.foodCatalogLoadError}
         />
@@ -184,7 +183,13 @@ export function renderLogForm(
         />
       );
     case "health-observation":
-      return <HealthObservationForm animals={data.animals} />;
+      return (
+        <HealthObservationForm
+          systems={data.animalSystems}
+          tanks={data.animalTanks}
+          animals={data.animals}
+        />
+      );
     case "maintenance-log":
       return <MaintenanceLogForm systems={data.systems} defaultSystemId={selected.systemId} />;
   }

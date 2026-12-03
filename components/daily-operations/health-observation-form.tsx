@@ -23,6 +23,10 @@ import {
   parsePacificInstant,
 } from "@/lib/pacific-date-time";
 import { QUICK_PICK_HEADING_CLASS, SELECT_CLASS } from "@/components/forms/form-classes";
+import {
+  animalOptionLabel,
+  useSystemScope,
+} from "@/components/daily-operations/batch-scope-checklist";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,6 +36,11 @@ import {
   SEVERITY_MAX,
   SEVERITY_MIN,
 } from "@/lib/config/reference-data";
+import type {
+  BatchScopeAnimal,
+  BatchScopeSystem,
+  BatchScopeTank,
+} from "@/lib/daily-operations/batch-selection";
 import { createClient } from "@/lib/supabase/client";
 import { nullIfBlank } from "@/lib/utils";
 import {
@@ -40,14 +49,22 @@ import {
   type HealthObservationFormValues,
 } from "@/lib/validation/health-observation";
 
-type AnimalOption = { id: number; name: string; tankId: number };
-
 export function HealthObservationForm({
+  systems,
+  tanks,
   animals,
 }: {
-  animals: AnimalOption[];
+  systems: BatchScopeSystem[];
+  tanks: BatchScopeTank[];
+  animals: BatchScopeAnimal[];
 }) {
   const router = useRouter();
+  const { system, replaceScopeParams, rememberSystem } = useSystemScope({
+    logType: "health-observation",
+    systems,
+    lastSystemStorageKey: "ssl:last-health-system",
+  });
+  const tanksInSystem = tanks.filter((tank) => tank.systemId === system?.id);
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -86,6 +103,12 @@ export function HealthObservationForm({
     });
   };
 
+  const onSystemChange = (value: string) => {
+    replaceScopeParams({ system: value || null });
+    setValue("animalId", "");
+    setValue("tankId", "");
+  };
+
   const onSubmit = async (values: HealthObservationFormValues) => {
     setServerError(null);
     setSaved(false);
@@ -114,6 +137,7 @@ export function HealthObservationForm({
     }
 
     reset(freshValues());
+    rememberSystem();
     setSaved(true);
     router.refresh();
   };
@@ -136,17 +160,40 @@ export function HealthObservationForm({
           />
 
           <div className="grid gap-2">
+            <Label htmlFor="health-observation-system">System</Label>
+            <select
+              id="health-observation-system"
+              className={SELECT_CLASS}
+              value={system ? String(system.id) : ""}
+              onChange={(event) => onSystemChange(event.target.value)}
+            >
+              <option value="">Select a system…</option>
+              {systems.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid gap-2">
             <Label htmlFor="health-observation-animal">Animal</Label>
             <select
               id="health-observation-animal"
               className={SELECT_CLASS}
               {...register("animalId", { onChange: onAnimalChange })}
             >
-              <option value="">Select an animal…</option>
-              {animals.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
+              <option value="">{system ? "Select an animal…" : "Select a system first"}</option>
+              {tanksInSystem.map((tank) => (
+                <optgroup key={tank.id} label={tank.name}>
+                  {animals
+                    .filter((animal) => animal.tankId === tank.id)
+                    .map((animal) => (
+                      <option key={animal.id} value={animal.id}>
+                        {animalOptionLabel(animal)}
+                      </option>
+                    ))}
+                </optgroup>
               ))}
             </select>
             <FieldError

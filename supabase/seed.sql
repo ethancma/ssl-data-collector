@@ -76,19 +76,19 @@ begin
   -- guard only allows this when core.invitation_write names the profile's auth user.
   perform set_config('core.invitation_write', admin_id::text, true);
   update core.profiles set role = 'admin', status = 'active',
-      display_name = coalesce(display_name, 'Test Admin')
+      display_name = 'Test Admin'
     where auth_user_id = admin_id;
   perform set_config('core.invitation_write', tech_id::text, true);
   update core.profiles set role = 'technician', status = 'active',
-      display_name = coalesce(display_name, 'Test Technician')
+      display_name = 'Test Technician'
     where auth_user_id = tech_id;
   perform set_config('core.invitation_write', volunteer_id::text, true);
   update core.profiles set role = 'volunteer', status = 'active',
-      display_name = coalesce(display_name, 'Test Volunteer')
+      display_name = 'Test Volunteer'
     where auth_user_id = volunteer_id;
   perform set_config('core.invitation_write', viewer_id::text, true);
   update core.profiles set role = 'viewer', status = 'active',
-      display_name = coalesce(display_name, 'Test Viewer')
+      display_name = 'Test Viewer'
     where auth_user_id = viewer_id;
 end;
 $$;
