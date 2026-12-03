@@ -682,7 +682,10 @@ test.describe("e2e smoke", () => {
     page,
   }) => {
     await login(page);
-    await gotoHydrated(page, "/protected/daily-operations?type=health-observation");
+    await gotoHydrated(
+      page,
+      `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
+    );
     await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
     const severity = page.getByRole("radiogroup", { name: /severity/i });
     await expect(severity.getByRole("radio")).toHaveCount(5);
@@ -714,6 +717,7 @@ test.describe("e2e smoke", () => {
       page.getByText("Photo uploads are temporarily unavailable."),
     ).toBeVisible();
     await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await page.getByLabel("System", { exact: true }).selectOption(String(starSystemId));
     await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
     const severity = page.getByRole("radiogroup", { name: /severity/i });
     await severity.getByRole("radio", { name: "1", exact: true }).locator("..").click();
@@ -726,6 +730,8 @@ test.describe("e2e smoke", () => {
     await page.getByRole("button", { name: "Save observation" }).click();
     await expectSavedInPlace(page, "health-observation", "Health observation saved.");
     await expect(page.getByLabel("Notes")).toHaveValue("");
+    await expect(page.getByLabel("System", { exact: true })).toHaveValue(String(starSystemId));
+    await expect(page.getByLabel("Animal", { exact: true })).toHaveValue("");
 
     const observations = dbQuery(`
       select id, animal_id, severity, has_photo, observed_at, to_json(issues) as issues
@@ -758,7 +764,10 @@ test.describe("e2e smoke", () => {
 
   test("health observation saves Balding and an optional Spines found count", async ({ page }) => {
     await login(page);
-    await gotoHydrated(page, "/protected/daily-operations?type=health-observation");
+    await gotoHydrated(
+      page,
+      `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
+    );
     const severity = page.getByRole("radiogroup", { name: /severity/i });
     const spinesFound = page.getByLabel("Spines found");
 
@@ -976,7 +985,10 @@ test.describe("e2e smoke", () => {
     page,
   }) => {
     await login(page);
-    await gotoHydrated(page, "/protected/daily-operations?type=health-observation");
+    await gotoHydrated(
+      page,
+      `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
+    );
     await expectDefaultDateAndTime(page);
     await page.getByLabel("Time").fill(PICKED_TIME);
     await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));

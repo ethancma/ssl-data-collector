@@ -28,7 +28,7 @@ function sqlLiteral(value: string) {
 }
 
 function profile(email: string) {
-  const rows = dbQuery(`select id, auth_user_id, email, status, role from core.profiles
+  const rows = dbQuery(`select id, auth_user_id, email, display_name, status, role from core.profiles
     where email = ${sqlLiteral(email)}`);
   expect(rows).toHaveLength(1);
   return rows[0];
@@ -294,6 +294,26 @@ test.describe("current invitation and Admin access lifecycle", () => {
     try {
       await acceptInvite(page, inviteLink);
       expect(profile(inviteEmail)).toMatchObject({ email: inviteEmail, status: "active", role: "viewer" });
+      expect(profile(inviteEmail).display_name).toBe(inviteEmail.split("@")[0]);
+      const authUserId = String(profile(inviteEmail).auth_user_id);
+      const googleName = await db!.auth.admin.updateUserById(authUserId, {
+        user_metadata: { full_name: "Example Google Name" },
+      });
+      expect(googleName.error).toBeNull();
+      expect(profile(inviteEmail).display_name).toBe("Example Google Name");
+
+      await page.goto("/protected/settings");
+      await page.getByLabel("First name").fill("Custom");
+      await page.getByLabel("Last name").fill("Name");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+      expect(profile(inviteEmail).display_name).toBe("Custom Name");
+      const metadataUpdate = await db!.auth.admin.updateUserById(authUserId, {
+        user_metadata: { full_name: "Updated Google Name" },
+      });
+      expect(metadataUpdate.error).toBeNull();
+      expect(profile(inviteEmail).display_name).toBe("Custom Name");
+
       expect(invitation(inviteEmail).accepted_at).toBeTruthy();
       const replay = await context.newPage();
       await replay.goto(inviteLink);

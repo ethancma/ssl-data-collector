@@ -294,7 +294,10 @@ for (const role of [
 
     test(`${role.label} health observation lands in health_observations`, async ({ page }) => {
       await loginAs(page, role.email, role.password);
-      await gotoHydrated(page, "/protected/daily-operations?type=health-observation");
+      await gotoHydrated(
+        page,
+        `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
+      );
       await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
       await page.getByRole("radiogroup", { name: /severity/i }).getByRole("radio", { name: "2", exact: true }).locator("..").click();
       await page.getByLabel("Arm curling").check();
