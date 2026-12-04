@@ -133,6 +133,72 @@ test("editing health issues clears a spine count when Spine drop is removed", ()
   }
 });
 
+test("health corrections allow blank percentages and clear them when Arm curling is removed", () => {
+  const missing = prepareHistoryCorrection(
+    "health_observation",
+    { severity: "2", issues: ["arm_curling"], spine_count: "", arm_curling_percent: "", notes: "" },
+    new Set(["issues"]),
+    { severity: 2, issues: [], spine_count: null, arm_curling_percent: null, notes: null },
+    "2026-12-02T18:00:00.000Z",
+  );
+  assert.equal(missing.ok, true);
+  if (missing.ok && missing.correction.kind === "table") {
+    assert.deepEqual(missing.correction.values, { issues: ["arm_curling"] });
+  }
+
+  const added = prepareHistoryCorrection(
+    "health_observation",
+    { severity: "2", issues: ["arm_curling"], spine_count: "", arm_curling_percent: "75", notes: "" },
+    new Set(["issues", "arm_curling_percent"]),
+    { severity: 2, issues: [], spine_count: null, arm_curling_percent: null, notes: null },
+    "2026-12-02T18:00:00.000Z",
+  );
+  assert.equal(added.ok, true);
+  if (added.ok && added.correction.kind === "table") {
+    assert.deepEqual(added.correction.values, { issues: ["arm_curling"], arm_curling_percent: 75 });
+  }
+
+  const removed = prepareHistoryCorrection(
+    "health_observation",
+    { severity: "2", issues: [], spine_count: "", arm_curling_percent: "", notes: "" },
+    new Set(["issues"]),
+    { severity: 2, issues: ["arm_curling"], spine_count: null, arm_curling_percent: 50, notes: null },
+    "2026-12-02T18:00:00.000Z",
+  );
+  assert.equal(removed.ok, true);
+  if (removed.ok && removed.correction.kind === "table") {
+    assert.deepEqual(removed.correction.values, { issues: [], arm_curling_percent: null });
+  }
+});
+
+test("unrelated health corrections preserve legacy Arm curling records without percentages", () => {
+  const result = prepareHistoryCorrection(
+    "health_observation",
+    { severity: "2", issues: ["arm_curling"], spine_count: "", arm_curling_percent: "", notes: "corrected" },
+    new Set(["notes"]),
+    { severity: 2, issues: ["arm_curling"], spine_count: null, arm_curling_percent: null, notes: "original" },
+    "2026-12-02T18:00:00.000Z",
+  );
+  assert.equal(result.ok, true);
+  if (result.ok && result.correction.kind === "table") {
+    assert.deepEqual(result.correction.values, { notes: "corrected" });
+  }
+});
+
+test("health corrections can clear a recorded Arm curling percentage", () => {
+  const result = prepareHistoryCorrection(
+    "health_observation",
+    { severity: "2", issues: ["arm_curling"], spine_count: "", arm_curling_percent: "", notes: "" },
+    new Set(["arm_curling_percent"]),
+    { severity: 2, issues: ["arm_curling"], spine_count: null, arm_curling_percent: 75, notes: null },
+    "2026-12-02T18:00:00.000Z",
+  );
+  assert.equal(result.ok, true);
+  if (result.ok && result.correction.kind === "table") {
+    assert.deepEqual(result.correction.values, { arm_curling_percent: null });
+  }
+});
+
 test("correcting notes preserves an existing out-of-range historical temperature", () => {
   const result = prepareHistoryCorrection(
     "daily_check",

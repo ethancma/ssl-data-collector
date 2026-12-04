@@ -24,6 +24,7 @@ export type HealthRecord = {
   severity: number;
   issues: Issue[];
   spineCount: number | null;
+  armCurlingPercent: number | null;
   notes: string;
   photo: boolean;
   by: string;

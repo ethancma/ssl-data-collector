@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  ARM_CURLING_PERCENTAGES,
   CONSUMPTION_STATUSES,
   HEALTH_ISSUE_TYPES,
   MAINTENANCE_TASK_TYPES,
@@ -75,6 +76,12 @@ const schemas = {
     severity: z.string().regex(/^[1-5]$/, "Enter a whole number from 1 to 5").transform(Number),
     issues: z.array(z.enum(HEALTH_ISSUE_TYPES)),
     spine_count: optionalPositiveInteger,
+    arm_curling_percent: z.string().trim().optional()
+      .refine(
+        (value) => value === undefined || value === "" || ARM_CURLING_PERCENTAGES.some((percentage) => String(percentage) === value),
+        "Choose one of the listed percentages",
+      )
+      .transform((value) => value ? Number(value) : null),
     notes,
   }),
   maintenance: z.object({
@@ -237,6 +244,7 @@ export function prepareHistoryCorrection(
   if (dataset === "health_observation") {
     const parsed = schemas.health_observation.safeParse(draft);
     if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
+    const hasArmCurling = parsed.data.issues.includes("arm_curling");
     const values: Record<string, CorrectionValue> = {};
     setChanged(values, changedFields, current, "severity", "severity", parsed.data.severity);
     setChanged(values, changedFields, current, "issues", "issues", parsed.data.issues);
@@ -244,6 +252,11 @@ export function prepareHistoryCorrection(
       setChanged(values, new Set(["spine_count"]), current, "spine_count", "spine_count", null);
     } else {
       setChanged(values, changedFields, current, "spine_count", "spine_count", parsed.data.spine_count);
+    }
+    if (changedFields.has("issues") && !hasArmCurling) {
+      setChanged(values, new Set(["arm_curling_percent"]), current, "arm_curling_percent", "arm_curling_percent", null);
+    } else {
+      setChanged(values, changedFields, current, "arm_curling_percent", "arm_curling_percent", parsed.data.arm_curling_percent);
     }
     setChanged(values, changedFields, current, "notes", "notes", parsed.data.notes);
     return tableCorrection(values);

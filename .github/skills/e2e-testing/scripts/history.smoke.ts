@@ -488,6 +488,128 @@ test.describe("History delete and restore", () => {
     });
   });
 
+  test("arm-curling percentages preserve historical corrections and restores", async ({ page }) => {
+    const technician = await signInRoleClient(TECH_EMAIL, TECH_PASSWORD);
+    const star = findGrahamStar();
+    const [recorder] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`);
+    const tag = `${RUN_TAG}-arm-curling`;
+    const base = {
+      animal_id: star.id,
+      tank_id: star.tankId,
+      severity: 2,
+      issues: ["arm_curling"],
+      notes: tag,
+    };
+
+    try {
+      for (const extra of [
+        {},
+        { arm_curling_percent: 15 },
+        { issues: ["lesion"], arm_curling_percent: 50 },
+        { data_source: "import" },
+      ]) {
+        const { error } = await technician.from("health_observations").insert({ ...base, ...extra });
+        expect(error?.code).toBe("23514");
+      }
+
+      let liveId = 0;
+      let clearingId = 0;
+      for (const percentage of [10, 25, 50, 75, 100]) {
+        const { data, error } = await technician.from("health_observations")
+          .insert({ ...base, arm_curling_percent: percentage, notes: `${tag} live ${percentage}` })
+          .select("id, arm_curling_percent").single();
+        expect(error).toBeNull();
+        expect(data?.arm_curling_percent).toBe(percentage);
+        liveId = Number(data?.id);
+        if (percentage === 10) clearingId = liveId;
+      }
+      const mismatched = await technician.from("health_observations")
+        .update({ issues: ["lesion"] }).eq("id", liveId);
+      expect(mismatched.error?.code).toBe("23514");
+      const cleared = await technician.from("health_observations")
+        .update({ arm_curling_percent: null }).eq("id", clearingId)
+        .select("arm_curling_percent").single();
+      expect(cleared.error).toBeNull();
+      expect(cleared.data?.arm_curling_percent).toBeNull();
+
+      const [legacy] = dbQuery(`insert into core.health_observations
+        (animal_id, tank_id, severity, issues, data_source, notes, recorded_by)
+        values (${star.id}, ${star.tankId}, 2, array['arm_curling']::text[], 'import',
+          ${sqlLiteral(`${tag} legacy`)}, ${Number(recorder.id)}) returning id`);
+      const legacyId = Number(legacy.id);
+      const legacyRow = () => dbQuery(`select issues, arm_curling_percent, notes from core.health_observations
+        where id = ${legacyId}`)[0];
+
+      await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
+      await gotoHydrated(page, `/protected/history?dataset=health_observation&q=${encodeURIComponent(`${tag} live 100`)}&range=90`);
+      const liveRow = page.locator("tbody tr");
+      await expect(liveRow).toHaveCount(1);
+      await liveRow.getByRole("button").click();
+      const liveDialog = page.getByRole("dialog");
+      await liveDialog.getByRole("button", { name: "Edit record" }).click();
+      await liveDialog.getByLabel("Percentage of arms curling").selectOption("");
+      await liveDialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(liveDialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+      const [live] = dbQuery(`select arm_curling_percent from core.health_observations where id = ${liveId}`);
+      expect(live.arm_curling_percent).toBeNull();
+
+      await gotoHydrated(page, `/protected/history?dataset=health_observation&q=${encodeURIComponent(`${tag} legacy`)}&range=90`);
+      const row = page.locator("tbody tr");
+      await expect(row).toHaveCount(1);
+      await row.getByRole("button").click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Edit record" }).click();
+      const percentages = dialog.getByLabel("Percentage of arms curling");
+      await expect(percentages).toHaveValue("");
+      await dialog.getByLabel("Notes").fill(`${tag} legacy corrected`);
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+      expect(legacyRow().arm_curling_percent).toBeNull();
+
+      await dialog.getByRole("button", { name: "Edit record" }).click();
+      await percentages.selectOption("75");
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+      expect(legacyRow().arm_curling_percent).toBe(75);
+
+      await dialog.getByRole("button", { name: "Edit record" }).click();
+      await percentages.selectOption("");
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+      expect(legacyRow().arm_curling_percent).toBeNull();
+
+      await dialog.getByRole("button", { name: "Edit record" }).click();
+      await dialog.getByRole("checkbox", { name: "Arm curling" }).uncheck();
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+      expect(legacyRow()).toMatchObject({ issues: [], arm_curling_percent: null });
+      const addedWithoutPercentage = await technician.from("health_observations")
+        .update({ issues: ["arm_curling"] }).eq("id", legacyId);
+      expect(addedWithoutPercentage.error).toBeNull();
+      expect(legacyRow()).toMatchObject({ issues: ["arm_curling"], arm_curling_percent: null });
+
+      const [paper] = dbQuery(`insert into core.health_observations
+        (animal_id, tank_id, severity, issues, data_source, notes, recorded_by)
+        values (${star.id}, ${star.tankId}, 2, array['arm_curling']::text[], 'paper_backfill',
+          ${sqlLiteral(`${tag} paper`)}, ${Number(recorder.id)}) returning id`);
+      const paperId = Number(paper.id);
+      const snapshot = () => dbQuery(`select to_jsonb(ho) as row from core.health_observations ho
+        where id = ${paperId}`)[0]?.row;
+      const before = snapshot();
+      expect(before).toMatchObject({ data_source: "paper_backfill", arm_curling_percent: null });
+      const deleted = await technician.rpc("delete_history_records", { p_table: "health_observations", p_ids: [paperId] });
+      expect(deleted.error).toBeNull();
+      const forged = await technician.from("health_observations")
+        .insert({ ...(before as Record<string, unknown>), notes: `${tag} forged` });
+      expect(forged.error?.code).toBe("23514");
+      const restored = await technician.rpc("restore_deleted_record", { p_table: "health_observations", p_row_id: paperId });
+      expect(restored.error).toBeNull();
+      expect(snapshot()).toEqual(before);
+    } finally {
+      dbQuery(`delete from core.health_observations where notes like ${sqlLiteral(`${tag}%`)}`);
+    }
+  });
+
   function checkRow(name: string) {
     return dbQuery(`select id, recorded_by, entered_at, data_source, checked_at, notes
       from core.daily_checks where id = ${ids[name]}`)[0] ?? null;

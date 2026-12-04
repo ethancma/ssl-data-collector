@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  ARM_CURLING_PERCENTAGES,
   CONSUMPTION_STATUSES,
   HEALTH_ISSUE_LABELS,
   HEALTH_ISSUE_TYPES,
@@ -72,7 +73,7 @@ function draftFromRecord(dataset: HistoryDataset, record: RecordData): Draft {
       addText("chemical_name", "amount", "unit", "reason");
       break;
     case "health_observation":
-      addText("severity", "spine_count");
+      addText("severity", "spine_count", "arm_curling_percent");
       values.issues = Array.isArray(record.issues) ? record.issues.filter((issue): issue is string => typeof issue === "string") : [];
       addNotes();
       break;
@@ -164,19 +165,25 @@ export function HistoryEditForm({
     return () => { active = false; };
   }, [row.dataset, row.id]);
 
-  function updateDraft(key: string, value: DraftValue) {
+  function updateDraftValues(updates: Record<string, DraftValue>) {
     if (!initialDraft) return;
-    setDraft((current) => current ? { ...current, [key]: value } : current);
-    const original = initialDraft[key];
-    const same = Array.isArray(original) && Array.isArray(value)
-      ? original.length === value.length && original.every((item) => value.includes(item))
-      : original === value;
     const next = new Set(dirtyFields);
-    if (same) next.delete(key);
-    else next.add(key);
+    for (const [key, value] of Object.entries(updates)) {
+      const original = initialDraft[key];
+      const same = Array.isArray(original) && Array.isArray(value)
+        ? original.length === value.length && original.every((item) => value.includes(item))
+        : original === value;
+      if (same) next.delete(key);
+      else next.add(key);
+    }
+    setDraft((current) => current ? { ...current, ...updates } : current);
     setDirtyFields(next);
     onDirtyChange(next.size > 0);
     setMessage(null);
+  }
+
+  function updateDraft(key: string, value: DraftValue) {
+    updateDraftValues({ [key]: value });
   }
 
   const changeText = (key: string) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -356,14 +363,24 @@ export function HistoryEditForm({
           <legend className="text-sm font-medium">Observed issues</legend>
           {HEALTH_ISSUE_TYPES.map((issue) => <label key={issue} className="flex min-h-9 items-center gap-2 text-sm">
             <input type="checkbox" checked={asStrings(draft, "issues").includes(issue)}
-              onChange={(event) => updateDraft("issues", event.target.checked
-                ? [...asStrings(draft, "issues"), issue]
-                : asStrings(draft, "issues").filter((value) => value !== issue))}
+              onChange={(event) => {
+                const nextIssues = event.target.checked
+                  ? [...asStrings(draft, "issues"), issue]
+                  : asStrings(draft, "issues").filter((value) => value !== issue);
+                updateDraftValues({
+                  issues: nextIssues,
+                  ...(!event.target.checked && issue === "arm_curling" ? { arm_curling_percent: "" } : {}),
+                });
+              }}
               className="size-4 accent-foreground" />
             {HEALTH_ISSUE_LABELS[issue]}
           </label>)}
         </fieldset>
         {asStrings(draft, "issues").includes("spine_drop") && textField("spine_count", "Spines found", { type: "number", min: "1", step: "1" })}
+        {asStrings(draft, "issues").includes("arm_curling") && selectField("arm_curling_percent", "Percentage of arms curling", [
+          { value: "", label: "Not recorded" },
+          ...ARM_CURLING_PERCENTAGES.map((percentage) => ({ value: String(percentage), label: `${percentage}%` })),
+        ])}
         {notesField()}
       </>}
       {row.dataset === "maintenance" && selectField("task_type", "Task", MAINTENANCE_TASK_TYPES.map((value) => ({ value, label: MAINTENANCE_TASK_LABELS[value] })))}
