@@ -323,7 +323,13 @@ test.describe("Star treatments: URL controls and client validation", () => {
     ]);
     await expect(page.getByText("Enter an amount or concentration")).toHaveCount(0);
     await expect
-      .poll(() => unexpectedRedirectFailures(browserFailures))
+      .poll(() =>
+        unexpectedRedirectFailures(browserFailures).filter(
+          // Changing the date, scope, or treatment cancels stale existing-entry reads.
+          (failure) =>
+            !/^requestfailed: GET https?:\/\/[^/]+\/rest\/v1\/v_history_star_treatments\?[^ ]+ \(net::ERR_ABORTED\)$/.test(failure),
+        ),
+      )
       .toEqual([
         expect.stringMatching(
           /^requestfailed: POST .*\/rest\/v1\/rpc\/create_star_treatment_batch /,

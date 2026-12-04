@@ -229,6 +229,9 @@ npm run test:e2e:full
 ```
 
 ## Known gotchas (learned from real runs — read before extending a script)
+- Existing-entry notices cancel stale reads when date, scope, or treatment changes.
+  The Star treatment filter test permits only `net::ERR_ABORTED` GETs to
+  `v_history_star_treatments`; other read failures and unexpected writes still fail.
 - **Never assert against schema `core` with the plain service-role Supabase-js client
   (`db.from(...)`).** The hosted project's `service_role` Postgres role has no `USAGE` grant
   on schema `core` (only `authenticated` does), so any `db.from("<core table>")` call 403s
