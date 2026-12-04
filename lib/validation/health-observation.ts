@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  ARM_CURLING_PERCENTAGES,
   HEALTH_ISSUE_TYPES,
   SEVERITY_MAX,
   SEVERITY_MIN,
@@ -25,19 +26,40 @@ export const healthObservationSchema = z.object({
     .pipe(z.number().int().min(SEVERITY_MIN, severityMessage).max(SEVERITY_MAX, severityMessage)),
   issues: z.array(z.enum(HEALTH_ISSUE_TYPES)).default([]),
   spineCount: z.string().trim().optional(),
+  armCurlingPercent: z.string().trim().optional(),
   notes: z.string().max(2000, "Keep notes under 2000 characters").optional(),
 }).superRefine((values, ctx) => {
-  if (!values.issues.includes("spine_drop") || !values.spineCount) return;
-  if (!/^\d+$/.test(values.spineCount) || Number(values.spineCount) < 1) {
+  if (
+    values.issues.includes("spine_drop")
+    && values.spineCount
+    && (!/^\d+$/.test(values.spineCount) || Number(values.spineCount) < 1)
+  ) {
     ctx.addIssue({
       code: "custom",
       path: ["spineCount"],
       message: "Enter a whole number of 1 or more, or leave blank",
     });
   }
-}).transform(({ spineCount, ...values }) => ({
+  if (!values.issues.includes("arm_curling")) return;
+  if (!values.armCurlingPercent) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["armCurlingPercent"],
+      message: "Select the percentage of arms curling",
+    });
+  } else if (!ARM_CURLING_PERCENTAGES.some((percentage) => String(percentage) === values.armCurlingPercent)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["armCurlingPercent"],
+      message: "Choose one of the listed percentages",
+    });
+  }
+}).transform(({ spineCount, armCurlingPercent, ...values }) => ({
   ...values,
   spineCount: values.issues.includes("spine_drop") && spineCount ? Number(spineCount) : null,
+  armCurlingPercent: values.issues.includes("arm_curling") && armCurlingPercent
+    ? Number(armCurlingPercent)
+    : null,
 }));
 
 export type HealthObservationFormInput = z.input<typeof healthObservationSchema>;

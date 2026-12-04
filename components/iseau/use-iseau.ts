@@ -36,6 +36,7 @@ function csvRows(star: Star, range: Range, data: IseauData) {
       [
         `Severity ${entry.severity}`,
         entry.spineCount === null ? "" : `Spines found ${entry.spineCount}`,
+        entry.armCurlingPercent === null ? "" : `Arms curling ${entry.armCurlingPercent}%`,
         entry.notes,
       ].filter(Boolean).join(". "),
     ]),

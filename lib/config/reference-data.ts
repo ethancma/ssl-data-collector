@@ -25,6 +25,8 @@ export const HEALTH_ISSUE_LABELS: Record<HealthIssueType, string> = {
   other: "Other",
 };
 
+export const ARM_CURLING_PERCENTAGES = [10, 25, 50, 75, 100] as const;
+
 // Whole-number health score: 1 = healthy, 5 = dead. A star with no observation is a 1.
 export const SEVERITY_MIN = 1;
 export const SEVERITY_MAX = 5;

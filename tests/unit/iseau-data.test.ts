@@ -33,6 +33,7 @@ const health = (
   severity,
   issues: ["lesion"],
   spineCount: null,
+  armCurlingPercent: null,
   notes: "",
   photo: false,
   by: "Tech",

@@ -32,6 +32,7 @@ type HealthRow = {
   severity: number;
   issues: string[];
   spine_count: number | null;
+  arm_curling_percent: number | null;
   notes: string | null;
   has_photo: boolean;
   recorded_by: number;
@@ -209,7 +210,7 @@ export async function fetchIseauData(): Promise<
       supabase
         .from("health_observations")
         .select(
-          "id, animal_id, tank_id, observed_at, severity, issues, spine_count, notes, has_photo, recorded_by",
+          "id, animal_id, tank_id, observed_at, severity, issues, spine_count, arm_curling_percent, notes, has_photo, recorded_by",
         )
         .in("animal_id", candidateIds)
         .order("observed_at")
@@ -403,6 +404,7 @@ export async function fetchIseauData(): Promise<
         severity: row.severity,
         issues: row.issues as HealthIssueType[],
         spineCount: row.spine_count,
+        armCurlingPercent: row.arm_curling_percent,
         notes: row.notes ?? "",
         photo: row.has_photo,
         by: recorder(row.recorded_by),

@@ -708,6 +708,37 @@ test.describe("e2e smoke", () => {
     ).toHaveLength(0);
   });
 
+  test("health observation requires an arm-curling percentage", async ({ page }) => {
+    await login(page);
+    await gotoHydrated(
+      page,
+      `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
+    );
+    await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
+    await page.getByRole("radiogroup", { name: /severity/i })
+      .getByRole("radio", { name: "2", exact: true }).locator("..").click();
+    await page.getByLabel("Arm curling").check();
+    await page.getByLabel("Notes").fill(`${RUN_TAG} arm curl percentage required`);
+    const percentages = page.getByRole("radiogroup", { name: /Percentage of arms curling/ });
+    await expect(percentages.getByRole("radio")).toHaveCount(5);
+    for (const percentage of ["10%", "25%", "50%", "75%", "100%"]) {
+      await expect(percentages.getByRole("radio", { name: percentage, exact: true })).not.toBeChecked();
+    }
+    await percentages.getByRole("radio", { name: "25%", exact: true }).locator("..").click();
+    await percentages.getByRole("radio", { name: "75%", exact: true }).locator("..").click();
+    await expect(percentages.getByRole("radio", { name: "25%", exact: true })).not.toBeChecked();
+    await expect(percentages.getByRole("radio", { name: "75%", exact: true })).toBeChecked();
+    await page.getByLabel("Arm curling").uncheck();
+    await expect(percentages).toHaveCount(0);
+    await page.getByLabel("Arm curling").check();
+    await expect(percentages.getByRole("radio", { name: "75%", exact: true })).not.toBeChecked();
+    await page.getByRole("button", { name: "Save observation" }).click();
+    await expect(page.getByText("Select the percentage of arms curling")).toBeVisible();
+    expect(dbQuery(
+      `select id from core.health_observations where notes = ${sqlLiteral(`${RUN_TAG} arm curl percentage required`)}`,
+    )).toHaveLength(0);
+  });
+
   test("health observation saves without photo upload and remains visible in ISeaU", async ({
     page,
   }) => {
@@ -726,6 +757,8 @@ test.describe("e2e smoke", () => {
     await expect(severity.getByRole("radio", { name: "3", exact: true })).toBeChecked();
     await page.getByLabel("Lesion").check();
     await page.getByLabel("Arm curling").check();
+    await page.getByRole("radiogroup", { name: /Percentage of arms curling/ })
+      .getByRole("radio", { name: "50%", exact: true }).locator("..").click();
     await page.getByLabel("Notes").fill(`${RUN_TAG} health obs without photo`);
     await page.getByRole("button", { name: "Save observation" }).click();
     await expectSavedInPlace(page, "health-observation", "Health observation saved.");
@@ -734,7 +767,7 @@ test.describe("e2e smoke", () => {
     await expect(page.getByLabel("Animal", { exact: true })).toHaveValue("");
 
     const observations = dbQuery(`
-      select id, animal_id, severity, has_photo, observed_at, to_json(issues) as issues
+      select id, animal_id, severity, has_photo, observed_at, arm_curling_percent, to_json(issues) as issues
       from core.health_observations
       where notes = '${RUN_TAG} health obs without photo'
     `);
@@ -744,6 +777,7 @@ test.describe("e2e smoke", () => {
     expect(Number(observation.severity)).toBe(3);
     expect(observation.has_photo).toBe(false);
     expect(observation.issues).toEqual(["lesion", "arm_curling"]);
+    expect(Number(observation.arm_curling_percent)).toBe(50);
     expect(localDateOf(String(observation.observed_at))).toBe(todayDateString());
 
     const attachments = dbQuery(`
@@ -759,6 +793,7 @@ test.describe("e2e smoke", () => {
     await expect(page.getByRole("heading", { name: starName, exact: true })).toBeVisible();
     await page.getByRole("button", { name: `Health observations for ${starName}:` }).click();
     await expect(page.getByRole("dialog")).toContainText(`${RUN_TAG} health obs without photo`);
+    await expect(page.getByRole("dialog")).toContainText("Arms curling: 50%");
     expect(attachments).toHaveLength(0);
   });
 

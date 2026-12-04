@@ -35,6 +35,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  ARM_CURLING_PERCENTAGES,
   HEALTH_ISSUE_LABELS,
   HEALTH_ISSUE_TYPES,
   SEVERITY_MAX,
@@ -80,6 +81,7 @@ export function HealthObservationForm({
     severity: "",
     issues: [],
     spineCount: "",
+    armCurlingPercent: "",
     notes: "",
   });
 
@@ -98,7 +100,6 @@ export function HealthObservationForm({
     defaultValues: freshValues(),
   });
 
-  const issues = watch("issues");
   const animalId = watch("animalId");
   const existing = useExistingEntries("health_observation", watch("date"),
     animalId ? { animalId: Number(animalId) } : null);
@@ -137,6 +138,7 @@ export function HealthObservationForm({
         severity: values.severity,
         issues: values.issues,
         spine_count: values.spineCount,
+        arm_curling_percent: values.armCurlingPercent,
         notes: nullIfBlank(values.notes),
       });
     if (error) {
@@ -257,60 +259,99 @@ export function HealthObservationForm({
               render={({ field }) => (
                 <div className="flex flex-col gap-2">
                   {HEALTH_ISSUE_TYPES.map((issue) => (
-                    <div key={issue} className="flex items-center gap-2">
-                      <Checkbox
-                        id={`health-observation-issue-${issue.replace(/_/g, "-")}`}
-                        checked={field.value?.includes(issue) ?? false}
-                        onCheckedChange={(checked) => {
-                          const current = field.value ?? [];
-                          field.onChange(
-                            checked === true
-                              ? [...current, issue]
-                              : current.filter((i) => i !== issue),
-                          );
-                          if (issue === "spine_drop" && checked !== true) {
-                            setValue("spineCount", "");
-                            clearErrors("spineCount");
-                          }
-                        }}
-                      />
-                      <Label htmlFor={`health-observation-issue-${issue.replace(/_/g, "-")}`}>
-                        {HEALTH_ISSUE_LABELS[issue]}
-                      </Label>
+                    <div key={issue} className="grid gap-2">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id={`health-observation-issue-${issue.replace(/_/g, "-")}`}
+                          checked={field.value?.includes(issue) ?? false}
+                          onCheckedChange={(checked) => {
+                            const current = field.value ?? [];
+                            field.onChange(
+                              checked === true
+                                ? [...current, issue]
+                                : current.filter((i) => i !== issue),
+                            );
+                            if (issue === "spine_drop" && checked !== true) {
+                              setValue("spineCount", "");
+                              clearErrors("spineCount");
+                            }
+                            if (issue === "arm_curling" && checked !== true) {
+                              setValue("armCurlingPercent", "");
+                              clearErrors("armCurlingPercent");
+                            }
+                          }}
+                        />
+                        <Label htmlFor={`health-observation-issue-${issue.replace(/_/g, "-")}`}>
+                          {HEALTH_ISSUE_LABELS[issue]}
+                        </Label>
+                      </div>
+                      {issue === "spine_drop" && field.value?.includes(issue) && (
+                        <div className="ml-6 grid gap-2">
+                          <Label htmlFor="health-observation-spine-count">Spines found</Label>
+                          <Input
+                            id="health-observation-spine-count"
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            step={1}
+                            className="sm:max-w-40"
+                            aria-invalid={Boolean(errors.spineCount)}
+                            aria-describedby={
+                              errors.spineCount
+                                ? "health-observation-spine-count-hint health-observation-spine-count-error"
+                                : "health-observation-spine-count-hint"
+                            }
+                            {...register("spineCount")}
+                          />
+                          <p id="health-observation-spine-count-hint" className="text-sm text-muted-foreground">
+                            Leave blank if unknown.
+                          </p>
+                          <FieldError
+                            id="health-observation-spine-count-error"
+                            message={errors.spineCount?.message}
+                          />
+                        </div>
+                      )}
+                      {issue === "arm_curling" && field.value?.includes(issue) && (
+                        <div
+                          role="radiogroup"
+                          aria-labelledby="health-observation-arm-curling-percent-label"
+                          aria-describedby={errors.armCurlingPercent ? "health-observation-arm-curling-percent-error" : undefined}
+                          aria-invalid={Boolean(errors.armCurlingPercent)}
+                          aria-required="true"
+                          className="ml-6 grid gap-2"
+                        >
+                          <p id="health-observation-arm-curling-percent-label" className={QUICK_PICK_HEADING_CLASS}>
+                            Percentage of arms curling <span aria-hidden="true">*</span>
+                          </p>
+                          <div className="flex w-fit divide-x divide-input rounded-md border border-input shadow-sm">
+                            {ARM_CURLING_PERCENTAGES.map((percentage) => (
+                              <label key={percentage} className="cursor-pointer first:rounded-l-md last:rounded-r-md">
+                                <input
+                                  type="radio"
+                                  value={percentage}
+                                  className="peer sr-only"
+                                  aria-describedby={errors.armCurlingPercent ? "health-observation-arm-curling-percent-error" : undefined}
+                                  {...register("armCurlingPercent")}
+                                />
+                                <span className="flex h-11 min-w-11 items-center justify-center rounded-[inherit] px-2 text-sm font-medium transition-colors peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-reduce:transition-none">
+                                  {percentage}%
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                          <FieldError
+                            id="health-observation-arm-curling-percent-error"
+                            message={errors.armCurlingPercent?.message}
+                          />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
               )}
             />
           </div>
-
-          {issues?.includes("spine_drop") && (
-            <div className="grid gap-2">
-              <Label htmlFor="health-observation-spine-count">Spines found</Label>
-              <Input
-                id="health-observation-spine-count"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                step={1}
-                className="sm:max-w-40"
-                aria-invalid={Boolean(errors.spineCount)}
-                aria-describedby={
-                  errors.spineCount
-                    ? "health-observation-spine-count-hint health-observation-spine-count-error"
-                    : "health-observation-spine-count-hint"
-                }
-                {...register("spineCount")}
-              />
-              <p id="health-observation-spine-count-hint" className="text-sm text-muted-foreground">
-                Leave blank if unknown.
-              </p>
-              <FieldError
-                id="health-observation-spine-count-error"
-                message={errors.spineCount?.message}
-              />
-            </div>
-          )}
 
           <p className="text-sm text-muted-foreground">
             Photo uploads are temporarily unavailable.

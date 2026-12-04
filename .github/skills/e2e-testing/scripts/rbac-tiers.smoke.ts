@@ -301,17 +301,20 @@ for (const role of [
       await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
       await page.getByRole("radiogroup", { name: /severity/i }).getByRole("radio", { name: "2", exact: true }).locator("..").click();
       await page.getByLabel("Arm curling").check();
+      await page.getByRole("radiogroup", { name: /Percentage of arms curling/ })
+        .getByRole("radio", { name: "25%", exact: true }).locator("..").click();
       await page.getByLabel("Flattening").check();
       await page.getByLabel("Notes").fill(`${TAG} health obs`);
       await page.getByRole("button", { name: "Save observation" }).click();
       await expectSavedInPlace(page, "health-observation", "Health observation saved.");
       const rows = dbQuery(
-        `select animal_id, severity, to_json(issues) as issues
+        `select animal_id, severity, arm_curling_percent, to_json(issues) as issues
          from core.health_observations where notes = '${TAG} health obs'`,
       );
       expect(rows).toHaveLength(1);
       expect(Number(rows[0]?.animal_id)).toBe(starAnimalId);
       expect(Number(rows[0]?.severity)).toBe(2);
+      expect(Number(rows[0]?.arm_curling_percent)).toBe(25);
       expect(rows[0]?.issues).toEqual(["arm_curling", "flattening"]);
     });
 
@@ -876,16 +879,17 @@ test.describe("P0 operational security: ordinary-log CRUD matrix (DB-level)", ()
     {
       table: "health_observations",
       seedSql: (tag, recordedBy) => `insert into core.health_observations
-        (animal_id, tank_id, severity, issues, notes, recorded_by)
-        values (${starAnimalId ?? "null"}, ${starTankId ?? "null"}, 2, array['lesion', 'arm_curling']::text[], ${sqlLiteral(tag)}, ${recordedBy}) returning id`,
+        (animal_id, tank_id, severity, issues, arm_curling_percent, notes, recorded_by)
+        values (${starAnimalId ?? "null"}, ${starTankId ?? "null"}, 2, array['lesion', 'arm_curling']::text[], 50, ${sqlLiteral(tag)}, ${recordedBy}) returning id`,
       insertPayload: (tag) => ({
         animal_id: starAnimalId,
         tank_id: starTankId,
         severity: 2,
         issues: ["lesion", "arm_curling"],
+        arm_curling_percent: 50,
         notes: tag,
       }),
-      updatePatch: { issues: ["arm_drop", "other"] },
+      updatePatch: { issues: ["arm_drop", "other"], arm_curling_percent: null },
       selectColumns: "id, issues",
       assertRead: (row) => {
         expect([
