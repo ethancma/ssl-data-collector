@@ -38,18 +38,18 @@ test("a leading formula character gets an apostrophe prefix", () => {
 });
 
 test("the CSV starts with a BOM and uses CRLF line breaks", () => {
-  const csv = buildCsv(columnsFor("maintenance"), [row({ dataset: "maintenance", task_type: "sump_flush" })]);
+  const csv = buildCsv(columnsFor("maintenance"), [row({ dataset: "maintenance", task_type: "sump_flush", recorder_initials: "CdJ" })]);
   assert.equal(csv.charCodeAt(0), 0xfeff);
   const lines = csv.slice(1).split("\r\n");
   assert.equal(lines.length, 2);
-  assert.equal(lines[0], '"Time","System","Task","Recorded by","Source","Notes"');
-  assert.match(lines[1], /^"Oct 12, 2026, 10:00 AM","Graham","Sump flush","Test Technician","Live",""$/);
+  assert.equal(lines[0], '"Time","System","Task","Recorded by","Initials","Source","Notes"');
+  assert.match(lines[1], /^"Oct 12, 2026, 10:00 AM","Graham","Sump flush","Test Technician","CdJ","Live",""$/);
 });
 
 test("arrays are joined with semicolons using the issue labels", () => {
   const csv = buildCsv(DATASET_COLUMNS.health_observation, [row({ issues: ["lesion", "arm_drop"], severity: 4, has_photo: true, notes: "=oops" })]);
   const [, line] = csv.slice(1).split("\r\n");
-  assert.match(line, /"4","Lesion; Arm drop","","","Yes","Test Technician","Live","'=oops"$/);
+  assert.match(line, /"4","Lesion; Arm drop","","","Yes","Test Technician","","Live","'=oops"$/);
 });
 
 test("health rows export Balding and the spines found count", () => {
@@ -57,6 +57,23 @@ test("health rows export Balding and the spines found count", () => {
   const [header, line] = csv.slice(1).split("\r\n");
   assert.match(header, /"Issues","Spines found","Arms curling \(%\)","Photo"/);
   assert.match(line, /"2","Spine drop; Balding","3","","No",/);
+});
+
+test("daily check CSV distinguishes checked, unchecked, and not recorded sump levels", () => {
+  const csv = buildCsv(columnsFor("daily_check"), [true, false, null].map((sump_level_checked) =>
+    row({ dataset: "daily_check", water_running: true, sump_level_checked })));
+  const [header, ...lines] = csv.slice(1).split("\r\n");
+  assert.match(header, /"Water running","Sump level checked"/);
+  assert.deepEqual(lines.map((line) => line.match(/"Yes","(Yes|No|Not recorded)",/)?.[1]), [
+    "Yes", "No", "Not recorded",
+  ]);
+});
+
+test("feeding CSV keeps follow-up initials separate from the feeding's initials", () => {
+  const csv = buildCsv(columnsFor("feeding"), [row({ dataset: "feeding", recorder_initials: "IN", consumption_status: "full", consumption_recorder_initials: "CdJ" })]);
+  const [header, line] = csv.slice(1).split("\r\n");
+  assert.match(header, /"Consumption","Checked","Consumption initials","Recorded by","Initials",/);
+  assert.match(line, /"Full","","CdJ","Test Technician","IN",/);
 });
 
 test("health rows export the arm-curling percentage", () => {
@@ -71,8 +88,8 @@ test("health rows export the arm-curling percentage", () => {
 test("missing recorder names read Unknown and empty cells stay empty", () => {
   const csv = buildCsv(columnsFor("all"), [row({ recorded_by_name: null, tank_name: null, animal_name: null })]);
   const [header, line] = csv.slice(1).split("\r\n");
-  assert.equal(header, '"Time","Dataset","System","Tank","Animal","Recorded by","Source"');
-  assert.match(line, /"Graham","","","Unknown","Live"$/);
+  assert.equal(header, '"Time","Dataset","System","Tank","Animal","Recorded by","Initials","Source"');
+  assert.match(line, /"Graham","","","Unknown","","Live"$/);
 });
 
 test("water quality exports one column per parameter and an empty header-only file has no rows", () => {

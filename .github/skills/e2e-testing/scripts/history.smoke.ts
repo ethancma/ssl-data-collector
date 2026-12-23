@@ -182,8 +182,9 @@ test.describe("History page as a technician", () => {
 
     expect(text.charCodeAt(0)).toBe(0xfeff);
     const lines = text.slice(1).split("\r\n");
-    expect(lines[0]).toBe('"Time","System","Check","Water running","Temperature (°C)","Recorded by","Source","Notes"');
+    expect(lines[0]).toBe('"Time","System","Check","Water running","Sump level checked","Temperature (°C)","Recorded by","Initials","Source","Notes"');
     expect(lines.length - 1).toBe(total);
+    expect(lines.slice(1).every((line) => line.includes(',"Yes","Not recorded",'))).toBe(true);
     expect(lines.some((line) => line.endsWith(`"'${FORMULA_NOTE}"`))).toBe(true);
     expect(lines.slice(1).every((line) => line.includes(`"${technicianName}"`))).toBe(true);
   });

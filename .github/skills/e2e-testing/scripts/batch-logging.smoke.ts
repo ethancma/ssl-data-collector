@@ -369,6 +369,33 @@ test.describe("Batch RPC behavior", () => {
     expect(dbQuery(`select id from core.feeding_logs where notes = ${lit(notes("RPC feeding"))}`)).toHaveLength(1);
   });
 
+  test("batch initials land on every row, take part in replay, and reject non-letters", async () => {
+    const admin = await signInRoleClient(ADMIN_EMAIL, ADMIN_PASSWORD);
+    const starSelection = lists(eligible("star_treatment", { systemId: refs.systemId }), [animals.middleStar.id, animals.smallStar.id]);
+    const starNotes = notes("RPC star initials");
+    const requestId = newRequestId();
+    const args = starArgs(requestId, starSelection.included, starSelection.excluded, { p_notes: starNotes, p_recorder_initials: " CdJ " });
+    expect((await admin.rpc("create_star_treatment_batch", args)).error).toBeNull();
+    const starRows = dbQuery(`select recorder_initials, recorded_by from core.star_treatments where notes = ${lit(starNotes)}`);
+    expect(starRows).toHaveLength(2);
+    expect(starRows.every((row) => row.recorder_initials === "CdJ" && Number(row.recorded_by) === refs.adminProfileId)).toBe(true);
+    expect((await admin.rpc("create_star_treatment_batch", args)).data).toMatchObject({ replayed: true });
+    const otherInitials = await saveStar(admin, requestId, starSelection.included, starSelection.excluded, { p_notes: starNotes, p_recorder_initials: "IN" });
+    expect(otherInitials.error?.code).toBe("SSL02");
+
+    const feedingSelection = lists(eligible("feeding", { systemId: refs.systemId }), [animals.middleStar.id]);
+    const invalidNotes = notes("RPC invalid initials");
+    const invalid = await saveFeeding(admin, newRequestId(), feedingSelection.included, feedingSelection.excluded, { p_notes: invalidNotes, p_recorder_initials: "C.J" });
+    expect(invalid.error?.code).toBe("23514");
+    expect(dbQuery(`select id from core.feeding_logs where notes = ${lit(invalidNotes)}`)).toHaveLength(0);
+
+    const blankNotes = notes("RPC blank initials");
+    const blankId = newRequestId();
+    expect((await saveFeeding(admin, blankId, feedingSelection.included, feedingSelection.excluded, { p_notes: blankNotes, p_recorder_initials: "  " })).error).toBeNull();
+    expect(dbQuery(`select recorder_initials from core.feeding_logs where notes = ${lit(blankNotes)}`)).toEqual([{ recorder_initials: null }]);
+    expect(dbQuery(`select payload ? 'recorder_initials' as has_key from core.operational_batch_requests where request_id = ${lit(blankId)}::uuid`)).toEqual([{ has_key: false }]);
+  });
+
   test("stale preview and null/duplicate lists are rejected without writes", async () => {
     const admin = await signInRoleClient(ADMIN_EMAIL, ADMIN_PASSWORD);
     const oldIds = eligible("feeding", { systemId: refs.systemId });

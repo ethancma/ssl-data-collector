@@ -21,6 +21,7 @@ import {
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
 import { FieldError } from "@/components/forms/field-error";
+import { InitialsField } from "@/components/forms/initials-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   getPacificDateString,
@@ -94,6 +95,7 @@ export function ChemicalAdditionForm({
     amount: "",
     unit: defaultSelection.unit,
     reason: "",
+    recorderInitials: "",
   });
 
   const {
@@ -155,6 +157,7 @@ export function ChemicalAdditionForm({
       amount: Number(values.amount),
       unit: values.unit.trim(),
       reason: nullIfBlank(values.reason),
+      recorder_initials: nullIfBlank(values.recorderInitials),
     });
     if (error) {
       setServerError(error.message);
@@ -311,6 +314,12 @@ export function ChemicalAdditionForm({
               message={errors.reason?.message}
             />
           </div>
+
+          <InitialsField
+            idPrefix="chemical-addition"
+            registration={register("recorderInitials")}
+            error={errors.recorderInitials?.message}
+          />
 
           <FieldError message={serverError ?? undefined} />
           {saved && (

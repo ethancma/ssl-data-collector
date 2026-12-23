@@ -20,6 +20,7 @@ import {
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
 import { FieldError } from "@/components/forms/field-error";
+import { InitialsField } from "@/components/forms/initials-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   getPacificDateString,
@@ -83,6 +84,7 @@ export function HealthObservationForm({
     spineCount: "",
     armCurlingPercent: "",
     notes: "",
+    recorderInitials: "",
   });
 
   const {
@@ -140,6 +142,7 @@ export function HealthObservationForm({
         spine_count: values.spineCount,
         arm_curling_percent: values.armCurlingPercent,
         notes: nullIfBlank(values.notes),
+        recorder_initials: nullIfBlank(values.recorderInitials),
       });
     if (error) {
       setServerError(error.message);
@@ -369,6 +372,12 @@ export function HealthObservationForm({
               message={errors.notes?.message}
             />
           </div>
+
+          <InitialsField
+            idPrefix="health-observation"
+            registration={register("recorderInitials")}
+            error={errors.recorderInitials?.message}
+          />
 
           <FieldError message={serverError ?? undefined} />
           {saved && (

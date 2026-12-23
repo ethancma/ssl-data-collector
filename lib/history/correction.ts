@@ -51,6 +51,7 @@ const optionalPositiveInteger = z.string().trim()
 const schemas = {
   daily_check: z.object({
     water_running: z.boolean(),
+    sump_level_checked: z.enum(["true", "false", ""]).optional(),
     temperature: optionalFiniteNumber,
     notes,
   }),
@@ -189,6 +190,11 @@ export function prepareHistoryCorrection(
     if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
     const values: Record<string, CorrectionValue> = {};
     setChanged(values, changedFields, current, "water_running", "water_running", parsed.data.water_running);
+    if (parsed.data.sump_level_checked !== undefined) {
+      const sumpLevelChecked = parsed.data.sump_level_checked;
+      setChanged(values, changedFields, current, "sump_level_checked", "sump_level_checked",
+        sumpLevelChecked === "" ? null : sumpLevelChecked === "true");
+    }
     setChanged(values, changedFields, current, "temperature", "temperature", parsed.data.temperature);
     setChanged(values, changedFields, current, "notes", "notes", parsed.data.notes);
     if (typeof values.temperature === "number" && (values.temperature < 0 || values.temperature > 50)) {
@@ -209,7 +215,10 @@ export function prepareHistoryCorrection(
       const previousStatus = current.consumption_status ?? null;
       if (status !== previousStatus) {
         values.consumption_status = status;
-        if (status === null) values.consumption_checked_at = null;
+        if (status === null) {
+          values.consumption_checked_at = null;
+          if (current.consumption_recorder_initials) values.consumption_recorder_initials = null;
+        }
         else if (previousStatus === null) values.consumption_checked_at = checkedAt;
       }
     }

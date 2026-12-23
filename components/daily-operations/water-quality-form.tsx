@@ -20,6 +20,7 @@ import {
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
 import { FieldError } from "@/components/forms/field-error";
+import { InitialsField } from "@/components/forms/initials-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   getPacificDateString,
@@ -85,6 +86,7 @@ export function WaterQualityForm({
     phSource: "manual",
     ...Object.fromEntries(WATER_QUALITY_PARAMETERS.map((key) => [key, ""])),
     notes: "",
+    recorderInitials: "",
   });
 
   const {
@@ -141,6 +143,7 @@ export function WaterQualityForm({
       ph_source: values.phSource,
       ...numericValues,
       notes: nullIfBlank(values.notes),
+      recorder_initials: nullIfBlank(values.recorderInitials),
     });
     if (error) {
       if (error.message.includes("Notes are required when")) {
@@ -289,6 +292,12 @@ export function WaterQualityForm({
           />
 
           <FieldError message={errors.root?.message} />
+          <InitialsField
+            idPrefix="water-quality"
+            registration={register("recorderInitials")}
+            error={errors.recorderInitials?.message}
+          />
+
           <FieldError role="alert" message={serverError ?? undefined} />
           {saved && (
             <p className="text-sm text-emerald-700 dark:text-emerald-400" role="status" aria-live="polite">

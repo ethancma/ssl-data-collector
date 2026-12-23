@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { dateField, timeField } from "@/lib/validation/common-fields";
+import { dateField, recorderInitialsField, timeField } from "@/lib/validation/common-fields";
 
 // Validation for the chemical addition log form.
 export const chemicalAdditionSchema = z.object({
@@ -32,4 +32,5 @@ export const chemicalAdditionSchema = z.object({
     .string()
     .max(2000, "Keep the reason under 2000 characters")
     .optional(),
+  recorderInitials: recorderInitialsField,
 });

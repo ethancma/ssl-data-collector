@@ -6,7 +6,7 @@ import {
   SEVERITY_MAX,
   SEVERITY_MIN,
 } from "@/lib/config/reference-data";
-import { dateField, idField, timeField } from "@/lib/validation/common-fields";
+import { dateField, idField, recorderInitialsField, timeField } from "@/lib/validation/common-fields";
 
 const severityMessage = `Enter a whole number from ${SEVERITY_MIN} to ${SEVERITY_MAX}`;
 
@@ -28,6 +28,7 @@ export const healthObservationSchema = z.object({
   spineCount: z.string().trim().optional(),
   armCurlingPercent: z.string().trim().optional(),
   notes: z.string().max(2000, "Keep notes under 2000 characters").optional(),
+  recorderInitials: recorderInitialsField,
 }).superRefine((values, ctx) => {
   if (
     values.issues.includes("spine_drop")
