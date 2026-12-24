@@ -1,9 +1,16 @@
 "use client";
 
+import { Save, Trash2 } from "lucide-react";
+import { useState } from "react";
+
+import { QUICK_PICK_HEADING_CLASS } from "@/components/forms/form-classes";
+import { HydratedForm } from "@/components/forms/hydrated-form";
+import { Button } from "@/components/ui/button";
+import { formatScheduleDate, nextScheduledDate } from "@/lib/systems/activity-schedule";
 import { WEEKDAY_NAMES, WEEKDAY_SHORT_NAMES } from "@/lib/systems/feeding-schedule";
 
 // Seven equal columns at every width so the week reads as one row on phones too.
-export function WeekdayPicker({
+function WeekdayPicker({
   name,
   labelledBy,
   describedBy,
@@ -56,5 +63,115 @@ export function WeekdayPicker({
         );
       })}
     </div>
+  );
+}
+
+// One editor shape for every schedule: day picker, live next date, then the actions.
+export function WeekdayScheduleForm({
+  idPrefix,
+  formLabel,
+  daysLabel,
+  multiple,
+  initialWeekdays,
+  todayKey,
+  rule,
+  saveLabel,
+  removeLabel = "Remove schedule",
+  onSave,
+  onCancel,
+  onRemove,
+}: {
+  idPrefix: string;
+  formLabel: string;
+  daysLabel: string;
+  multiple: boolean;
+  initialWeekdays: readonly number[];
+  todayKey: string;
+  rule?: string;
+  saveLabel: string;
+  removeLabel?: string;
+  // Each returns an error message, or null when it succeeded.
+  onSave: (weekdays: number[]) => Promise<string | null>;
+  onCancel: () => void;
+  onRemove?: () => Promise<string | null>;
+}) {
+  const [selected, setSelected] = useState<number[]>([...initialWeekdays]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const nextKey = nextScheduledDate(selected, todayKey);
+
+  const run = async (action: () => Promise<string | null>) => {
+    setPending(true);
+    const message = await action();
+    setPending(false);
+    setError(message);
+  };
+
+  return (
+    <HydratedForm
+      aria-label={formLabel}
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (selected.length > 0) void run(() => onSave(selected));
+      }}
+      noValidate
+    >
+      <p id={`${idPrefix}-days`} className={QUICK_PICK_HEADING_CLASS}>
+        {daysLabel}
+      </p>
+      <WeekdayPicker
+        name={`${idPrefix}-weekdays`}
+        labelledBy={`${idPrefix}-days`}
+        describedBy={`${idPrefix}-preview${rule ? ` ${idPrefix}-rule` : ""}`}
+        multiple={multiple}
+        value={selected}
+        disabled={pending}
+        onChange={(weekdays) => {
+          setError(null);
+          setSelected(weekdays);
+        }}
+      />
+      <p id={`${idPrefix}-preview`} className="text-sm" aria-live="polite">
+        {nextKey ? (
+          <>
+            Next: <span className="font-medium">{formatScheduleDate(nextKey, todayKey)}</span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">Pick {multiple ? "at least one day" : "a day"} to save.</span>
+        )}
+      </p>
+      {rule && (
+        <p id={`${idPrefix}-rule`} className="text-xs text-muted-foreground">
+          {rule}
+        </p>
+      )}
+      {error && (
+        <p className="text-sm text-red-500" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={pending || selected.length === 0}>
+          <Save aria-hidden="true" />
+          {saveLabel}
+        </Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+          Cancel
+        </Button>
+        {onRemove && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="sm:ml-auto"
+            disabled={pending}
+            onClick={() => void run(onRemove)}
+          >
+            <Trash2 aria-hidden="true" />
+            {removeLabel}
+          </Button>
+        )}
+      </div>
+    </HydratedForm>
   );
 }

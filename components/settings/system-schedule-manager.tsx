@@ -1,17 +1,15 @@
 "use client";
 
-import { HydratedForm } from "@/components/forms/hydrated-form";
-import { Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { QUICK_PICK_HEADING_CLASS, SELECT_CLASS } from "@/components/forms/form-classes";
+import { SELECT_CLASS } from "@/components/forms/form-classes";
 import {
   FeedingScheduleEditor,
   isSystemFeedingRow,
   type FeedingScheduleRecord,
 } from "@/components/settings/feeding-schedule-editor";
-import { WeekdayPicker } from "@/components/settings/weekday-picker";
-import { Button } from "@/components/ui/button";
+import { ScheduleSummaryRow } from "@/components/settings/schedule-summary-row";
+import { WeekdayScheduleForm } from "@/components/settings/weekday-picker";
 import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -32,7 +30,6 @@ export type ActivityScheduleRecord = {
 };
 
 type Panel = "feeding" | ScheduledActivity;
-type Message = { error: string } | { success: string };
 
 const ACTIVITY_COPY = {
   water_quality: {
@@ -45,9 +42,11 @@ const ACTIVITY_COPY = {
     title: "Filter swaps",
     saveLabel: "Save filter swaps",
     daysLabel: "Swap days",
-    rule: "Due on each day picked. A filter change logged in Maintenance clears it.",
+    rule: "Due on each day picked. A filter change logged in Maintenance that day clears it.",
   },
 } as const;
+
+const SELECT_COLUMNS = "id, system_id, activity, weekdays";
 
 export function SystemScheduleManager({
   systems,
@@ -69,28 +68,54 @@ export function SystemScheduleManager({
   const [feedingSchedules, setFeedingSchedules] = useState(initialFeedingSchedules);
   const [activitySchedules, setActivitySchedules] = useState(initialActivitySchedules);
   const [openPanel, setOpenPanel] = useState<Panel | null>(null);
-  const [message, setMessage] = useState<Message | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   const system = systems.find((candidate) => candidate.id === systemId) ?? null;
   const feedingRecords = feedingSchedules.filter((record) => record.systemId === systemId);
   const systemFeeding = feedingRecords.find(isSystemFeedingRow) ?? null;
   const overrideCount = feedingRecords.length - (systemFeeding ? 1 : 0);
-  const activityRecord = (activity: ScheduledActivity) =>
-    activitySchedules.find((record) => record.systemId === systemId && record.activity === activity) ?? null;
+  const feedingDays = [...new Set(feedingRecords.flatMap((record) => record.weekdays))];
 
   const next = (weekdays: readonly number[]) => {
     const key = nextScheduledDate(weekdays, todayKey);
     return key ? formatScheduleDate(key, todayKey) : null;
   };
-
   const toggle = (panel: Panel) => {
     setOpenPanel((current) => (current === panel ? null : panel));
     setMessage(null);
   };
 
-  const feedingDays = [...new Set(feedingRecords.flatMap((record) => record.weekdays))];
-  const water = activityRecord("water_quality");
-  const filter = activityRecord("filter_change");
+  const saveActivity = async (activity: ScheduledActivity, weekdays: number[]) => {
+    if (!system) return null;
+    const { data, error } = await createClient()
+      .from("system_activity_schedules")
+      .upsert({ system_id: system.id, activity, weekdays }, { onConflict: "system_id,activity" })
+      .select(SELECT_COLUMNS)
+      .single();
+    if (error || !data) return error?.message ?? `${ACTIVITY_COPY[activity].title} could not be saved.`;
+    const saved: ActivityScheduleRecord = {
+      id: data.id,
+      systemId: data.system_id,
+      activity: data.activity as ScheduledActivity,
+      weekdays: data.weekdays as number[],
+    };
+    setActivitySchedules((current) => [...current.filter((item) => item.id !== saved.id), saved]);
+    setOpenPanel(null);
+    setMessage(`${ACTIVITY_COPY[activity].title} for ${system.name} saved: ${formatWeekdays(saved.weekdays)}.`);
+    return null;
+  };
+
+  const removeActivity = async (record: ActivityScheduleRecord) => {
+    if (!system) return null;
+    const title = ACTIVITY_COPY[record.activity].title;
+    if (!window.confirm(`Remove the ${title.toLowerCase()} schedule for ${system.name}?`)) return null;
+    const { error } = await createClient().from("system_activity_schedules").delete().eq("id", record.id);
+    if (error) return error.message;
+    setActivitySchedules((current) => current.filter((item) => item.id !== record.id));
+    setOpenPanel(null);
+    setMessage(`${title} schedule for ${system.name} removed.`);
+    return null;
+  };
 
   return (
     <div className="flex w-full max-w-5xl flex-col gap-4">
@@ -121,41 +146,50 @@ export function SystemScheduleManager({
         </p>
       )}
       <p className="text-sm text-emerald-700 dark:text-emerald-400" role="status" aria-live="polite">
-        {message && "success" in message ? message.success : null}
+        {message}
       </p>
 
       {!loadError && system && (
         <div className="divide-y rounded-xl border">
-          <ActivityRow
-            panel="feeding"
+          <ScheduleSummaryRow
+            id="schedule-feeding"
             title="Feeding"
+            actionTarget="feeding"
             summary={systemFeeding ? formatWeekdays(systemFeeding.weekdays) : overrideCount > 0 ? "Tank groups only" : null}
             detail={overrideCount > 0 ? `${overrideCount} tank-group override${overrideCount === 1 ? "" : "s"}` : null}
             next={next(feedingDays)}
+            actionLabel={feedingRecords.length > 0 ? "Edit" : "Set up"}
             open={openPanel === "feeding"}
-            onToggle={toggle}
+            onToggle={() => toggle("feeding")}
           >
             <FeedingScheduleEditor
               key={system.id}
               system={system}
               tanks={tanks.filter((tank) => tank.systemId === system.id)}
               records={feedingRecords}
-              onSaved={(saved) =>
-                setFeedingSchedules((current) => [...current.filter((record) => record.id !== saved.id), saved])
-              }
-              onRemoved={(id) => setFeedingSchedules((current) => current.filter((record) => record.id !== id))}
-              onMessage={setMessage}
+              todayKey={todayKey}
+              onSaved={(saved, text) => {
+                setFeedingSchedules((current) => [...current.filter((record) => record.id !== saved.id), saved]);
+                setMessage(text);
+              }}
+              onRemoved={(id, text) => {
+                setFeedingSchedules((current) => current.filter((record) => record.id !== id));
+                setMessage(text);
+              }}
+              onClose={() => setOpenPanel(null)}
             />
-            {message && "error" in message && <ErrorText text={message.error} />}
-          </ActivityRow>
+          </ScheduleSummaryRow>
 
           {(["water_quality", "filter_change"] as const).map((activity) => {
-            const record = activity === "water_quality" ? water : filter;
+            const copy = ACTIVITY_COPY[activity];
+            const record =
+              activitySchedules.find((item) => item.systemId === system.id && item.activity === activity) ?? null;
             return (
-              <ActivityRow
+              <ScheduleSummaryRow
                 key={activity}
-                panel={activity}
-                title={ACTIVITY_COPY[activity].title}
+                id={`schedule-${activity}`}
+                title={copy.title}
+                actionTarget={copy.title.toLowerCase()}
                 summary={record ? formatWeekdays(record.weekdays) : null}
                 detail={
                   activity === "water_quality" && !record && system.requiresWeeklyWaterQuality
@@ -163,220 +197,29 @@ export function SystemScheduleManager({
                     : null
                 }
                 next={record ? next(record.weekdays) : null}
+                actionLabel={record ? "Edit" : "Set up"}
                 open={openPanel === activity}
-                onToggle={toggle}
+                onToggle={() => toggle(activity)}
               >
-                <ActivityEditor
-                  key={`${system.id}-${activity}`}
-                  systemId={system.id}
-                  systemName={system.name}
-                  activity={activity}
-                  record={record}
+                <WeekdayScheduleForm
+                  key={`${system.id}-${record?.weekdays.join(",") ?? "none"}`}
+                  idPrefix={`schedule-${activity}-form`}
+                  formLabel={`${copy.title} schedule for ${system.name}`}
+                  daysLabel={copy.daysLabel}
+                  multiple={activity === "filter_change"}
+                  initialWeekdays={record?.weekdays ?? []}
                   todayKey={todayKey}
-                  onSaved={(saved) => {
-                    setActivitySchedules((current) => [...current.filter((item) => item.id !== saved.id), saved]);
-                    setOpenPanel(null);
-                    setMessage({ success: `${ACTIVITY_COPY[activity].title} for ${system.name} saved: ${formatWeekdays(saved.weekdays)}.` });
-                  }}
-                  onRemoved={(id) => {
-                    setActivitySchedules((current) => current.filter((item) => item.id !== id));
-                    setOpenPanel(null);
-                    setMessage({ success: `${ACTIVITY_COPY[activity].title} schedule for ${system.name} removed.` });
-                  }}
+                  rule={copy.rule}
+                  saveLabel={copy.saveLabel}
+                  onSave={(weekdays) => saveActivity(activity, weekdays)}
                   onCancel={() => setOpenPanel(null)}
+                  onRemove={record ? () => removeActivity(record) : undefined}
                 />
-              </ActivityRow>
+              </ScheduleSummaryRow>
             );
           })}
         </div>
       )}
     </div>
-  );
-}
-
-function ErrorText({ text }: { text: string }) {
-  return (
-    <p className="text-sm text-red-500" role="alert">
-      {text}
-    </p>
-  );
-}
-
-function ActivityRow({
-  panel,
-  title,
-  summary,
-  detail,
-  next,
-  open,
-  onToggle,
-  children,
-}: {
-  panel: Panel;
-  title: string;
-  summary: string | null;
-  detail: string | null;
-  next: string | null;
-  open: boolean;
-  onToggle: (panel: Panel) => void;
-  children: React.ReactNode;
-}) {
-  const headingId = `schedule-${panel}-heading`;
-  const panelId = `schedule-${panel}-panel`;
-  return (
-    <section aria-labelledby={headingId}>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 p-4 lg:grid-cols-[9rem_minmax(0,1fr)_10rem_auto] lg:items-center">
-        <h2 id={headingId} className="text-sm font-medium">
-          {title}
-        </h2>
-        <div className="col-start-1 row-start-2 min-w-0 lg:col-start-2 lg:row-start-1">
-          <p className={summary ? "text-sm" : "text-sm text-muted-foreground"}>{summary ?? "Not scheduled"}</p>
-          {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
-        </div>
-        <p className="col-start-1 row-start-3 text-sm text-muted-foreground lg:col-start-3 lg:row-start-1">
-          {next && (
-            <>
-              Next: <span className="text-foreground">{next}</span>
-            </>
-          )}
-        </p>
-        <Button
-          type="button"
-          variant={open ? "secondary" : "outline"}
-          size="sm"
-          className="col-start-2 row-start-1 lg:col-start-4"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => onToggle(panel)}
-        >
-          {open ? "Close" : summary ? "Edit" : "Set up"}
-          <span className="sr-only"> {title.toLowerCase()}</span>
-        </Button>
-      </div>
-      {open && (
-        <div id={panelId} className="flex flex-col gap-3 border-t bg-muted/40 p-4">
-          {children}
-        </div>
-      )}
-    </section>
-  );
-}
-
-const SELECT_COLUMNS = "id, system_id, activity, weekdays";
-
-function ActivityEditor({
-  systemId,
-  systemName,
-  activity,
-  record,
-  todayKey,
-  onSaved,
-  onRemoved,
-  onCancel,
-}: {
-  systemId: number;
-  systemName: string;
-  activity: ScheduledActivity;
-  record: ActivityScheduleRecord | null;
-  todayKey: string;
-  onSaved: (record: ActivityScheduleRecord) => void;
-  onRemoved: (id: number) => void;
-  onCancel: () => void;
-}) {
-  const copy = ACTIVITY_COPY[activity];
-  const [selected, setSelected] = useState<number[]>(record?.weekdays ?? []);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const idPrefix = `schedule-${activity}`;
-  const nextKey = nextScheduledDate(selected, todayKey);
-
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (selected.length === 0) return;
-    setPending(true);
-    const { data, error: saveError } = await createClient()
-      .from("system_activity_schedules")
-      .upsert({ system_id: systemId, activity, weekdays: selected }, { onConflict: "system_id,activity" })
-      .select(SELECT_COLUMNS)
-      .single();
-    setPending(false);
-    if (saveError || !data) {
-      setError(saveError?.message ?? `${copy.title} could not be saved.`);
-      return;
-    }
-    onSaved({
-      id: data.id,
-      systemId: data.system_id,
-      activity: data.activity as ScheduledActivity,
-      weekdays: data.weekdays as number[],
-    });
-  };
-
-  const remove = async () => {
-    if (!record || !window.confirm(`Remove the ${copy.title.toLowerCase()} schedule for ${systemName}?`)) return;
-    setPending(true);
-    const { error: deleteError } = await createClient()
-      .from("system_activity_schedules")
-      .delete()
-      .eq("id", record.id);
-    setPending(false);
-    if (deleteError) {
-      setError(deleteError.message);
-      return;
-    }
-    onRemoved(record.id);
-  };
-
-  return (
-    <HydratedForm
-      aria-label={`${copy.title} schedule for ${systemName}`}
-      className="flex flex-col gap-3"
-      onSubmit={submit}
-      noValidate
-    >
-      <p id={`${idPrefix}-days`} className={QUICK_PICK_HEADING_CLASS}>
-        {copy.daysLabel}
-      </p>
-      <WeekdayPicker
-        name={`${idPrefix}-weekdays`}
-        labelledBy={`${idPrefix}-days`}
-        describedBy={`${idPrefix}-preview ${idPrefix}-rule`}
-        multiple={activity === "filter_change"}
-        value={selected}
-        disabled={pending}
-        onChange={(weekdays) => {
-          setError(null);
-          setSelected(weekdays);
-        }}
-      />
-      <p id={`${idPrefix}-preview`} className="text-sm" aria-live="polite">
-        {nextKey ? (
-          <>
-            Next: <span className="font-medium">{formatScheduleDate(nextKey, todayKey)}</span>
-          </>
-        ) : (
-          <span className="text-muted-foreground">Pick a day to schedule {copy.title.toLowerCase()}.</span>
-        )}
-      </p>
-      <p id={`${idPrefix}-rule`} className="text-xs text-muted-foreground">
-        {copy.rule}
-      </p>
-      {error && <ErrorText text={error} />}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending || selected.length === 0}>
-          <Save aria-hidden="true" />
-          {copy.saveLabel}
-        </Button>
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
-          Cancel
-        </Button>
-        {record && (
-          <Button type="button" variant="ghost" className="sm:ml-auto" disabled={pending} onClick={() => void remove()}>
-            <Trash2 aria-hidden="true" />
-            Remove schedule
-          </Button>
-        )}
-      </div>
-    </HydratedForm>
   );
 }

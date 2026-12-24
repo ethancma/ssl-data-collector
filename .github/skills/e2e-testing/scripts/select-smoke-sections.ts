@@ -142,8 +142,8 @@ const rules: SelectionRule[] = [
   {
     description: "system schedules (settings, Home due items, Systems display)",
     matches: (file) =>
-      /^app\/protected\/settings\/(feeding|system)-schedules(\/|$)/.test(file) ||
-      /^components\/settings\/(feeding-schedule-editor|system-schedule-manager|weekday-picker)\.tsx$/.test(file) ||
+      /^app\/protected\/settings\/system-schedules(\/|$)/.test(file) ||
+      /^components\/settings\/(feeding-schedule-editor|system-schedule-manager|schedule-summary-row|weekday-picker)\.tsx$/.test(file) ||
       /^lib\/systems\/(feeding|activity)-schedule\.ts$/.test(file) ||
       file === "lib/systems/snapshot.ts" ||
       file === "components/systems/snapshot-ui.tsx" ||

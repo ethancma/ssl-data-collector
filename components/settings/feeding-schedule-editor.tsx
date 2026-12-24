@@ -1,12 +1,9 @@
 "use client";
 
-import { HydratedForm } from "@/components/forms/hydrated-form";
-import { Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { QUICK_PICK_HEADING_CLASS } from "@/components/forms/form-classes";
-import { WeekdayPicker } from "@/components/settings/weekday-picker";
-import { Button } from "@/components/ui/button";
+import { ScheduleSummaryRow } from "@/components/settings/schedule-summary-row";
+import { WeekdayScheduleForm } from "@/components/settings/weekday-picker";
 import { createClient } from "@/lib/supabase/client";
 import {
   formatTankGroup,
@@ -54,25 +51,28 @@ const isSameGroup = (record: FeedingScheduleRecord, group: TankGroup) =>
 export const isSystemFeedingRow = (record: FeedingScheduleRecord) =>
   record.tankPosition === null && record.sizeLiters === null;
 
-// The Feeding panel of Settings > System schedules: the system schedule plus tank-group overrides.
+// The Feeding panel of Settings > System schedules: the system's days, then tank-group overrides.
 export function FeedingScheduleEditor({
   system,
   tanks,
   records,
+  todayKey,
   onSaved,
   onRemoved,
-  onMessage,
+  onClose,
 }: {
   system: SystemOption;
   tanks: TankOption[];
   records: FeedingScheduleRecord[];
-  onSaved: (record: FeedingScheduleRecord) => void;
-  onRemoved: (id: number) => void;
-  onMessage: (message: { error: string } | { success: string }) => void;
+  todayKey: string;
+  onSaved: (record: FeedingScheduleRecord, message: string) => void;
+  onRemoved: (id: number, message: string) => void;
+  onClose: () => void;
 }) {
-  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [openScope, setOpenScope] = useState<string | null>(null);
 
   const systemSchedule = records.find(isSystemFeedingRow) ?? null;
+  const systemLabel = `${system.name} schedule`;
   const overrideScopes = listOverrideScopes(
     tanks.map((tank) => tank.name),
     records.map((record) => ({ position: record.tankPosition, sizeLiters: record.sizeLiters })),
@@ -88,7 +88,6 @@ export function FeedingScheduleEditor({
     weekdays: number[],
     label: string,
   ) => {
-    setPendingAction(`save-${formatTankGroup(group) || "system"}`);
     const supabase = createClient();
     const result = existing
       ? await supabase
@@ -107,187 +106,135 @@ export function FeedingScheduleEditor({
           })
           .select(SELECT_COLUMNS)
           .single();
-    setPendingAction(null);
-
     if (result.error || !result.data) {
-      onMessage({ error: result.error?.message ?? "Feeding schedule could not be saved." });
-      return false;
+      return result.error?.message ?? "Feeding schedule could not be saved.";
     }
     const saved = toScheduleRecord(result.data);
-    onSaved(saved);
-    onMessage({ success: `${label} saved: ${formatWeekdays(saved.weekdays)}.` });
-    return true;
+    onSaved(saved, `${label} saved: ${formatWeekdays(saved.weekdays)}.`);
+    return null;
   };
 
-  const remove = async (existing: FeedingScheduleRecord, label: string) => {
-    if (!window.confirm(`Remove the ${label}?`)) return false;
-    setPendingAction(`delete-${existing.id}`);
-    const supabase = createClient();
-    const { error: deleteError } = await supabase
-      .from("feeding_schedules")
-      .delete()
-      .eq("id", existing.id);
-    setPendingAction(null);
-
-    if (deleteError) {
-      onMessage({ error: deleteError.message });
-      return false;
-    }
-    onRemoved(existing.id);
-    onMessage({ success: `${label} removed.` });
-    return true;
+  const remove = async (existing: FeedingScheduleRecord, label: string, prompt: string) => {
+    if (!window.confirm(prompt)) return null;
+    const { error } = await createClient().from("feeding_schedules").delete().eq("id", existing.id);
+    if (error) return error.message;
+    onRemoved(existing.id, `${label} removed.`);
+    return null;
   };
 
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">
-        Tank names set the overrides: a Lower, Upper, Left or Right prefix is used first, then
-        the size (e.g. Lower-14.6L, 200L).
-      </p>
-      <div className="divide-y rounded-md border bg-background">
-        <ScheduleEditor
-          key={`system-${system.id}-${systemSchedule?.weekdays.join(",") ?? "none"}`}
-          idPrefix={`system-${system.id}`}
-          heading={`${system.name} schedule`}
-          hint={systemSchedule ? null : "No schedule. No feeding is shown as due."}
-          schedule={systemSchedule}
-          disabled={pendingAction !== null}
-          onSave={(weekdays) => save(systemSchedule, { position: null, sizeLiters: null }, weekdays, `${system.name} schedule`)}
-          onRemove={systemSchedule ? () => remove(systemSchedule, `${system.name} schedule`) : null}
-        />
-        {overrideScopes.map((scope) => {
-          const override = records.find((record) => isSameGroup(record, scope)) ?? null;
-          const name = formatTankGroup(scope);
-          const label = `${name} override`;
-          const idKey = `${scope.position ?? "any"}-${scope.sizeLiters ?? "any"}`;
-          const matching = tanks
-            .filter((tank) => {
-              const group = parseTankName(tank.name);
-              return (
-                (scope.position === null || group.position === scope.position) &&
-                (scope.sizeLiters === null || group.sizeLiters === scope.sizeLiters)
-              );
-            })
-            .map((tank) => tank.name);
-          return (
-            <ScheduleEditor
-              key={`override-${idKey}-${override?.weekdays.join(",") ?? "none"}`}
-              idPrefix={`override-${idKey}`}
-              heading={name}
-              hint={[
-                matching.length > 0 ? `Tanks: ${matching.join(", ")}` : "No tank matches this name now",
-                override
-                  ? "Using this override"
-                  : systemSchedule
-                    ? `Follows the system schedule: ${formatWeekdays(systemSchedule.weekdays)}`
-                    : "No schedule",
-              ].join(". ")}
-              schedule={override}
-              saveLabel={override ? "Save override" : "Add override"}
-              removeLabel="Use system schedule"
-              disabled={pendingAction !== null}
-              onSave={(weekdays) => save(override, scope, weekdays, label)}
-              onRemove={override ? () => remove(override, label) : null}
-            />
-          );
-        })}
-        {ungroupedTanks.length > 0 && (
-          <p className="p-4 text-xs text-muted-foreground">
-            No override is possible for {ungroupedTanks.map((tank) => tank.name).join(", ")}: the
-            name has no Lower, Upper, Left or Right prefix and no size. These follow the system
-            schedule.
-          </p>
-        )}
-      </div>
+    <div className="flex flex-col gap-6">
+      <WeekdayScheduleForm
+        key={`system-${systemSchedule?.weekdays.join(",") ?? "none"}`}
+        idPrefix={`feeding-system-${system.id}`}
+        formLabel={systemLabel}
+        daysLabel="Feeding days"
+        multiple
+        initialWeekdays={systemSchedule?.weekdays ?? []}
+        todayKey={todayKey}
+        rule="Due on each day picked. Tank groups below can use their own days."
+        saveLabel="Save feeding"
+        onSave={async (weekdays) => {
+          const error = await save(systemSchedule, { position: null, sizeLiters: null }, weekdays, systemLabel);
+          if (!error) onClose();
+          return error;
+        }}
+        onCancel={onClose}
+        onRemove={
+          systemSchedule
+            ? async () => {
+                const error = await remove(systemSchedule, systemLabel, `Remove the feeding schedule for ${system.name}?`);
+                if (!error) onClose();
+                return error;
+              }
+            : undefined
+        }
+      />
+
+      {(overrideScopes.length > 0 || ungroupedTanks.length > 0) && (
+        <div className="flex flex-col gap-2">
+          <div>
+            <h3 className="text-sm font-medium">Tank-group overrides</h3>
+            <p className="text-xs text-muted-foreground">
+              Groups come from tank names: a Lower, Upper, Left or Right prefix, then the size (e.g.
+              Lower-14.6L, 200L).
+            </p>
+          </div>
+          {overrideScopes.length > 0 && (
+            <div className="divide-y rounded-lg border bg-background">
+              {overrideScopes.map((scope) => {
+                const override = records.find((record) => isSameGroup(record, scope)) ?? null;
+                const name = formatTankGroup(scope);
+                const scopeKey = `${scope.position ?? "any"}-${scope.sizeLiters ?? "any"}`;
+                const matching = tanks
+                  .filter((tank) => {
+                    const group = parseTankName(tank.name);
+                    return (
+                      (scope.position === null || group.position === scope.position) &&
+                      (scope.sizeLiters === null || group.sizeLiters === scope.sizeLiters)
+                    );
+                  })
+                  .map((tank) => tank.name);
+                const open = openScope === scopeKey;
+                return (
+                  <ScheduleSummaryRow
+                    key={scopeKey}
+                    id={`feeding-override-${system.id}-${scopeKey}`}
+                    title={name}
+                    titleLevel="h4"
+                    summary={
+                      override
+                        ? formatWeekdays(override.weekdays)
+                        : systemSchedule
+                          ? `Follows the system schedule (${formatWeekdays(systemSchedule.weekdays)})`
+                          : "Follows the system schedule"
+                    }
+                    muted={!override}
+                    detail={matching.length > 0 ? `Tanks: ${matching.join(", ")}` : "No tank matches this name now"}
+                    actionLabel={override ? "Edit" : "Set override"}
+                    open={open}
+                    compact
+                    onToggle={() => setOpenScope(open ? null : scopeKey)}
+                  >
+                    <WeekdayScheduleForm
+                      key={override?.weekdays.join(",") ?? "none"}
+                      idPrefix={`feeding-override-${system.id}-${scopeKey}-form`}
+                      formLabel={name}
+                      daysLabel="Feeding days"
+                      multiple
+                      initialWeekdays={override?.weekdays ?? []}
+                      todayKey={todayKey}
+                      saveLabel="Save override"
+                      removeLabel="Use system schedule"
+                      onSave={async (weekdays) => {
+                        const error = await save(override, scope, weekdays, `${name} override`);
+                        if (!error) setOpenScope(null);
+                        return error;
+                      }}
+                      onCancel={() => setOpenScope(null)}
+                      onRemove={
+                        override
+                          ? async () => {
+                              const error = await remove(override, `${name} override`, `Remove the ${name} override?`);
+                              if (!error) setOpenScope(null);
+                              return error;
+                            }
+                          : undefined
+                      }
+                    />
+                  </ScheduleSummaryRow>
+                );
+              })}
+            </div>
+          )}
+          {ungroupedTanks.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {ungroupedTanks.map((tank) => tank.name).join(", ")} can’t have an override: the name has no
+              prefix or size. These follow the system schedule.
+            </p>
+          )}
+        </div>
+      )}
     </div>
-  );
-}
-
-function ScheduleEditor({
-  idPrefix,
-  heading,
-  hint,
-  schedule,
-  saveLabel,
-  removeLabel = "Remove",
-  disabled,
-  onSave,
-  onRemove,
-}: {
-  idPrefix: string;
-  heading: string;
-  hint: string | null;
-  schedule: FeedingScheduleRecord | null;
-  saveLabel?: string;
-  removeLabel?: string;
-  disabled: boolean;
-  onSave: (weekdays: number[]) => Promise<boolean>;
-  onRemove: (() => Promise<boolean>) | null;
-}) {
-  const [selected, setSelected] = useState<number[]>(schedule?.weekdays ?? []);
-  const [rowError, setRowError] = useState<string | null>(null);
-  const headingId = `${idPrefix}-heading`;
-  const daysId = `${idPrefix}-days`;
-  const errorId = `${idPrefix}-error`;
-
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (selected.length === 0) {
-      setRowError("Choose at least one weekday");
-      return;
-    }
-    await onSave(selected);
-  };
-
-  return (
-    <HydratedForm
-      aria-labelledby={headingId}
-      className="grid gap-3 p-4 lg:grid-cols-[14rem_minmax(0,1fr)_auto] lg:items-start"
-      onSubmit={submit}
-      noValidate
-    >
-      <div className="flex flex-col gap-1">
-        <span id={headingId} className="text-sm font-medium">
-          {heading}
-        </span>
-        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-      </div>
-
-      <div className="grid gap-2">
-        <p id={daysId} className={QUICK_PICK_HEADING_CLASS}>
-          Weekdays
-        </p>
-        <WeekdayPicker
-          name={`${idPrefix}-weekdays`}
-          labelledBy={`${headingId} ${daysId}`}
-          describedBy={rowError ? errorId : undefined}
-          multiple
-          value={selected}
-          disabled={disabled}
-          onChange={(weekdays) => {
-            setRowError(null);
-            setSelected(weekdays);
-          }}
-        />
-        {rowError && (
-          <p id={errorId} className="text-sm text-red-500" role="alert">
-            {rowError}
-          </p>
-        )}
-      </div>
-
-      <div className="flex flex-wrap gap-2 lg:justify-end">
-        <Button type="submit" disabled={disabled}>
-          <Save aria-hidden="true" />
-          {saveLabel ?? (schedule ? "Save" : "Add")}
-        </Button>
-        {onRemove && (
-          <Button type="button" variant="outline" disabled={disabled} onClick={() => void onRemove()}>
-            <Trash2 aria-hidden="true" />
-            {removeLabel}
-          </Button>
-        )}
-      </div>
-    </HydratedForm>
   );
 }

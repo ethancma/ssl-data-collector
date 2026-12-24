@@ -80,35 +80,36 @@ test.describe("system schedules", () => {
 
   test("a technician saves a system schedule and overrides by tank position and size", async ({ page }) => {
     await login(page);
-    // The old address still works.
-    await page.goto("/protected/settings/feeding-schedules");
-    await expect(page).toHaveURL(/\/protected\/settings\/system-schedules$/);
+    await page.goto("/protected/settings/system-schedules");
     await expect(page.getByRole("heading", { name: "System schedules", level: 1 })).toBeVisible();
     await page.getByLabel("System", { exact: true }).selectOption({ label: SYSTEM_NAME });
     await page.getByRole("button", { name: "Set up feeding" }).click();
 
-    await page.getByRole("form", { name: `${SYSTEM_NAME} schedule` }).getByRole("button", { name: "Add" }).click();
-    await expect(page.getByText("Choose at least one weekday")).toBeVisible();
-
     const systemForm = page.getByRole("form", { name: `${SYSTEM_NAME} schedule` });
+    await expect(systemForm.getByRole("button", { name: "Save feeding" })).toBeDisabled();
+    // Short visible labels: Mon, Tue, Wed, Thu, Fri, Sat, Sun.
+    await expect(systemForm.getByText("Tue", { exact: true })).toBeVisible();
     await systemForm.getByLabel(WEEKDAY_NAMES[TODAY - 1], { exact: true }).check();
-    await systemForm.getByRole("button", { name: "Add" }).click();
+    await expect(systemForm).toContainText("Next: Today");
+    await systemForm.getByRole("button", { name: "Save feeding" }).click();
     await expect(page.getByRole("status")).toContainText(`${SYSTEM_NAME} schedule saved`);
     expect(scheduleRows()).toEqual([{ tank_position: null, size_liters: null, weekdays: [TODAY] }]);
 
-    await expect(page.getByRole("form", { name: "Lower", exact: true })).toContainText("Follows the system schedule");
-    // Short visible labels: Mon, Tue, Wed, Thu, Fri, Sat, Sun.
-    await expect(systemForm.getByText("Tue", { exact: true })).toBeVisible();
+    // Saving closes the panel, like the other activities.
+    await page.getByRole("button", { name: "Edit feeding" }).click();
+    await expect(page.getByRole("group", { name: "Lower", exact: true })).toContainText("Follows the system schedule");
 
+    await page.getByRole("button", { name: "Set override Upper", exact: true }).click();
     const upperForm = page.getByRole("form", { name: "Upper", exact: true });
     await upperForm.getByLabel(WEEKDAY_NAMES[TOMORROW - 1], { exact: true }).check();
-    await upperForm.getByRole("button", { name: "Add override" }).click();
+    await upperForm.getByRole("button", { name: "Save override" }).click();
     await expect(page.getByRole("status")).toContainText("Upper override saved");
 
     // Lower has two sizes, so a size-specific override is offered.
+    await page.getByRole("button", { name: "Set override Lower 3L", exact: true }).click();
     const lower3Form = page.getByRole("form", { name: "Lower 3L", exact: true });
     await lower3Form.getByLabel(WEEKDAY_NAMES[TOMORROW - 1], { exact: true }).check();
-    await lower3Form.getByRole("button", { name: "Add override" }).click();
+    await lower3Form.getByRole("button", { name: "Save override" }).click();
     await expect(page.getByRole("status")).toContainText("Lower 3L override saved");
 
     expect(scheduleRows()).toEqual([
