@@ -32,8 +32,8 @@ test("isoWeekday maps Monday to 1 and Sunday to 7", () => {
   assert.equal(isoWeekday("2026-10-18"), 7);
 });
 
-test("formatWeekdays uses the short labels, Monday first", () => {
-  assert.equal(formatWeekdays([7, 5, 1, 3, 2, 4, 6]), "M Tu W Th F Sa Su");
+test("formatWeekdays uses three-letter names, Monday first", () => {
+  assert.equal(formatWeekdays([7, 5, 1, 3, 2, 4, 6]), "Mon, Tue, Wed, Thu, Fri, Sat, Sun");
 });
 
 test("a scheduled day not yet fed is due today", () => {

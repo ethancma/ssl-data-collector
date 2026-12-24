@@ -56,6 +56,16 @@ export function FeedingChips({ snapshot }: { snapshot: SystemSnapshot }) {
   </>;
 }
 
+// Water quality and filter swaps appear only when due today or overdue.
+export function ActivityChips({ snapshot }: { snapshot: SystemSnapshot }) {
+  return <>
+    {snapshot.activityChips.map(({ label, overdue }) => <span key={label} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm",
+      overdue ? "bg-amber-500/15 font-medium text-amber-700 dark:text-amber-400" : "bg-background text-muted-foreground")}>
+      {overdue ? <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" /> : <Clock aria-hidden="true" className="h-3.5 w-3.5" />}{label}
+    </span>)}
+  </>;
+}
+
 export function temperatureText(snapshot: SystemSnapshot) {
   return snapshot.latestTemperature === null ? "—" : `${snapshot.latestTemperature.toFixed(1)} °C`;
 }

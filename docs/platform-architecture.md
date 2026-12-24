@@ -170,6 +170,15 @@ erDiagram
   most specific row wins: position + size, then position, then size, then the system row.
   Admins and Technicians manage schedules in Settings; Volunteers and Viewers read only.
   No cadences are seeded; a system without a row shows no feeding due.
+- `system_activity_schedules` — id, system_id, `activity` (water_quality|filter_change),
+  `weekdays smallint[]` (same rules as feeding; water quality takes exactly one day), one
+  row per system and activity. Water quality: any reading in that Monday–Sunday Pacific
+  week completes it; it is overdue after the test day passes with no reading. Filter swaps:
+  each scheduled day is due until a `filter_change` maintenance log lands that day; a
+  missed day stays overdue until any later filter change (looking back 28 days). Days
+  before the row's last update never count as missed. Edited with feeding in Settings >
+  System schedules; same RLS as `feeding_schedules`. Systems with no water-quality row
+  keep the older `requires_weekly_water_quality` check on Home.
   `lib/systems/feeding-schedule.ts` derives due today, next due, and overdue in Pacific
   time. A scheduled day that ends with no feeding shows **Overdue** (and "worth a look")
   through the end of the next Pacific day, then rolls off; days up to the schedule's
@@ -198,7 +207,7 @@ erDiagram
   Reef Dip may omit both numeric pairs. See
   [star-treatments-design.md](star-treatments-design.md) for the implemented feature
   contract and deferred integrations.
-- `maintenance_tasks` — id, system_id, task_type (filter_change|sump_flush|other), recurrence_days (configurable per system, not shared lab-wide per task type), last_performed_at, next_due_at (computed)
+- `maintenance_tasks` (filter swap days are implemented by `system_activity_schedules`) — id, system_id, task_type (filter_change|sump_flush|other), recurrence_days (configurable per system, not shared lab-wide per task type), last_performed_at, next_due_at (computed)
 - `maintenance_logs` — id, task_id, performed_at, performed_by, notes
 - `attachments` — id, parent_table, parent_id, storage_path, uploaded_by, uploaded_at (generic photo attachment, primarily used by `health_observations`, also usable to archive scanned paper logs)
 

@@ -310,18 +310,19 @@ test("Git modes distinguish committed branch changes from staged, unstaged, and 
     rmSync(cwd, { recursive: true, force: true });
   }
 });
-test("selects the feeding-schedules section for schedule surfaces", () => {
-  assert.deepEqual(selectedIds(["app/protected/settings/feeding-schedules/page.tsx"]), [
-    "feeding-schedules",
+test("selects the system-schedules section for schedule surfaces", () => {
+  assert.deepEqual(selectedIds(["app/protected/settings/system-schedules/page.tsx"]), [
+    "system-schedules",
   ]);
+  assert.deepEqual(selectedIds(["components/settings/weekday-picker.tsx"]), ["daily-operations", "system-schedules"]);
   assert.deepEqual(selectedIds(["lib/systems/feeding-schedule.ts"]), [
     "systems-trends",
-    "feeding-schedules",
+    "system-schedules",
     "animal-setup",
   ]);
   assert.deepEqual(selectedIds(["app/protected/home/derivations.ts"]), [
     "daily-operations",
-    "feeding-schedules",
+    "system-schedules",
   ]);
 });
 

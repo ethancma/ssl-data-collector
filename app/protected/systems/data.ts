@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { WaterQualityTargetRange } from "@/lib/daily-operations/water-quality-targets";
 import { ACTIVITY_WINDOW_DAYS, buildActivityEvents } from "@/lib/systems/activity";
 import { deriveSystemKpis } from "@/lib/systems/kpis";
+import { deriveSystemActivities, latestTimestamp, toActivityScheduleRow } from "@/lib/systems/activity-schedule";
 import { deriveSystemFeeding, summarizeFeeding, toFeedingScheduleRow } from "@/lib/systems/feeding-schedule";
 import { deriveSystemSnapshot } from "@/lib/systems/snapshot";
 import {
@@ -83,6 +84,7 @@ export async function fetchAllSystemsDetailData(): Promise<{
     { data: treatmentsRaw, error: treatmentsError },
     { data: scheduleRaw, error: scheduleError },
     { data: tankRaw, error: tankError },
+    { data: activityScheduleRaw, error: activityScheduleError },
   ] = await Promise.all([
     supabase
       .from("systems")
@@ -141,6 +143,7 @@ export async function fetchAllSystemsDetailData(): Promise<{
     ),
     supabase.from("feeding_schedules").select("system_id, tank_position, size_liters, weekdays, updated_at"),
     supabase.from("tanks").select("id, system_id, name"),
+    supabase.from("system_activity_schedules").select("system_id, activity, weekdays, updated_at"),
   ]);
 
   if (systemsError) {
@@ -160,6 +163,7 @@ export async function fetchAllSystemsDetailData(): Promise<{
     feedingError ??
     scheduleError ??
     tankError ??
+    activityScheduleError ??
     treatmentsError;
   if (loadError) {
     return { dataBySlug: {}, error: loadError.message };
@@ -295,6 +299,19 @@ export async function fetchAllSystemsDetailData(): Promise<{
       }),
     );
 
+    const activities = deriveSystemActivities({
+      schedules: (activityScheduleRaw ?? [])
+        .filter((r) => r.system_id === systemId)
+        .map((r) => toActivityScheduleRow({ ...r, weekdays: r.weekdays as number[] })),
+      lastTestedAt: waterQuality.at(-1)?.testedAt ?? null,
+      lastSwapAt: latestTimestamp(
+        (maintenanceRaw ?? [])
+          .filter((r) => r.system_id === systemId && r.task_type === "filter_change")
+          .map((r) => r.performed_at),
+      ),
+      now: nowDate,
+    });
+
     const snapshot = deriveSystemSnapshot({
       systemId,
       now: nowDate,
@@ -313,6 +330,7 @@ export async function fetchAllSystemsDetailData(): Promise<{
         : null,
       lastFedAt,
       feeding,
+      activities,
       targets,
     });
 
