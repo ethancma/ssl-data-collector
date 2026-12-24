@@ -2,7 +2,7 @@ import { addPacificCalendarDays, pacificDayBoundaryToIso } from "@/lib/pacific-d
 
 import type { HistoryParams } from "./params";
 
-const SEARCH_COLUMNS = ["notes", "system_name", "tank_name", "animal_name", "recorded_by_name"];
+const SEARCH_COLUMNS = ["notes", "system_name", "tank_name", "animal_name", "recorded_by_name", "recorder_initials"];
 
 // Builds the quoted ilike pattern for a PostgREST `or` filter. Inside the quotes `,` `(` `)` `.` are
 // safe; `\`, `"`, `%` and `_` are escaped so they match literally; `*` (PostgREST's wildcard alias) is dropped.

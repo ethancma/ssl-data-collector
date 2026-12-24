@@ -20,6 +20,7 @@ import {
 } from "@/components/daily-operations/existing-entries-notice";
 import { recordedMark } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
+import { InitialsField } from "@/components/forms/initials-field";
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import {
   getPacificDateString,
@@ -56,9 +57,8 @@ const CONSUMPTION_LABELS: Record<ConsumptionStatus, string> = {
   unknown: "Unknown",
 };
 
-// System | Temperature | Water running | Notes; stacks into one block per system on phones.
 const ROW_GRID_CLASS =
-  "grid gap-3 sm:grid-cols-[minmax(8rem,1fr)_8rem_9rem_minmax(10rem,2fr)] sm:items-start";
+  "gap-3 lg:grid-cols-[minmax(8rem,1fr)_8rem_10rem_minmax(8rem,2fr)] lg:items-start";
 
 export function DailyCheckForm({
   systems,
@@ -92,9 +92,11 @@ export function DailyCheckForm({
       systemId: String(system.id),
       requiresTemperature: system.requiresTemperature,
       waterRunning: false,
+      sumpLevelChecked: false,
       temperature: "",
       notes: "",
     })),
+    recorderInitials: "",
   });
 
   const {
@@ -183,8 +185,10 @@ export function DailyCheckForm({
           system_id: row.systemId,
           check_type: values.checkType,
           water_running: row.waterRunning,
+          sump_level_checked: row.sumpLevelChecked,
           temperature: row.temperature,
           notes: nullIfBlank(row.notes),
+          recorder_initials: nullIfBlank(values.recorderInitials),
         })),
       );
       if (error) {
@@ -206,6 +210,7 @@ export function DailyCheckForm({
             .update({
               consumption_status: consumption[log.id],
               consumption_checked_at: new Date().toISOString(),
+              consumption_recorder_initials: nullIfBlank(values.recorderInitials),
             })
             .eq("id", log.id),
         ),
@@ -298,11 +303,11 @@ export function DailyCheckForm({
             <div className="overflow-hidden rounded-lg border border-input">
               <div
                 aria-hidden="true"
-                className={`${ROW_GRID_CLASS} hidden bg-muted/30 px-4 py-2 text-xs text-muted-foreground sm:grid`}
+                className={`${ROW_GRID_CLASS} hidden border-b border-input bg-muted/30 px-4 py-2 text-xs text-muted-foreground lg:grid`}
               >
                 <span>System</span>
                 <span>Temperature (°{temperatureUnit})</span>
-                <span>Water running</span>
+                <span>Checklist</span>
                 <span>Notes</span>
               </div>
               {systems.map((system, index) => {
@@ -326,9 +331,9 @@ export function DailyCheckForm({
                     key={system.id}
                     role="group"
                     aria-labelledby={`${idPrefix}-name`}
-                    className={`${ROW_GRID_CLASS} border-t border-input px-4 py-3 [&:nth-child(2)]:border-t-0 sm:[&:nth-child(2)]:border-t`}
+                    className={`${ROW_GRID_CLASS} grid border-t border-input px-4 py-3 [&:nth-child(2)]:border-t-0`}
                   >
-                    <div className="sm:pt-2">
+                    <div className="lg:pt-2">
                       <p id={`${idPrefix}-name`} className="text-sm font-medium">
                         {system.name}
                       </p>
@@ -339,12 +344,12 @@ export function DailyCheckForm({
                       )}
                     </div>
                     {!system.requiresTemperature ? (
-                      <p className="text-sm text-muted-foreground sm:pt-2">
-                        <span className="sm:sr-only">Temperature: </span>Not required
+                      <p className="text-sm text-muted-foreground lg:pt-2">
+                        <span className="lg:sr-only">Temperature: </span>Not required
                       </p>
                     ) : (
                       <div className="grid gap-1">
-                        <Label htmlFor={`${idPrefix}-temperature`} className="sm:sr-only">
+                        <Label htmlFor={`${idPrefix}-temperature`} className="lg:sr-only">
                           Temperature (°{temperatureUnit})
                         </Label>
                         <Input
@@ -372,26 +377,40 @@ export function DailyCheckForm({
                         />
                       </div>
                     )}
-                    <div className="flex h-9 items-center gap-2">
-                      <Controller
-                        control={control}
-                        name={`systems.${index}.waterRunning`}
-                        render={({ field }) => (
-                          <Checkbox
-                            id={`${idPrefix}-water-running`}
-                            aria-label={`${system.name} water running`}
-                            checked={field.value}
-                            onCheckedChange={(v) => field.onChange(v === true)}
-                          />
-                        )}
-                      />
-                      <Label htmlFor={`${idPrefix}-water-running`}>
-                        <span className="sm:sr-only">Water running</span>
-                        <span aria-hidden="true" className="hidden sm:inline">Running</span>
-                      </Label>
+                    <div className="grid gap-2 lg:pt-2">
+                      <div className="flex items-center gap-2">
+                        <Controller
+                          control={control}
+                          name={`systems.${index}.waterRunning`}
+                          render={({ field }) => (
+                            <Checkbox
+                              id={`${idPrefix}-water-running`}
+                              aria-label={`${system.name} water running`}
+                              checked={field.value}
+                              onCheckedChange={(v) => field.onChange(v === true)}
+                            />
+                          )}
+                        />
+                        <Label htmlFor={`${idPrefix}-water-running`}>Water running</Label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Controller
+                          control={control}
+                          name={`systems.${index}.sumpLevelChecked`}
+                          render={({ field }) => (
+                            <Checkbox
+                              id={`${idPrefix}-sump-level-checked`}
+                              aria-label={`${system.name} sump level checked`}
+                              checked={field.value}
+                              onCheckedChange={(value) => field.onChange(value === true)}
+                            />
+                          )}
+                        />
+                        <Label htmlFor={`${idPrefix}-sump-level-checked`}>Sump level checked</Label>
+                      </div>
                     </div>
                     <div className="grid gap-1">
-                      <Label htmlFor={`${idPrefix}-notes`} className="sm:sr-only">
+                      <Label htmlFor={`${idPrefix}-notes`} className="lg:sr-only">
                         Notes
                       </Label>
                       <Input
@@ -460,6 +479,12 @@ export function DailyCheckForm({
               ))}
             </div>
           )}
+
+          <InitialsField
+            idPrefix="daily-check"
+            registration={register("recorderInitials")}
+            error={errors.recorderInitials?.message}
+          />
 
           <FieldError message={serverError ?? undefined} />
           {saved && (

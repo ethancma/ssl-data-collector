@@ -5,7 +5,7 @@ import {
   WATER_QUALITY_PARAMS,
   type WaterQualityParameter,
 } from "@/lib/config/reference-data";
-import { dateField, timeField } from "@/lib/validation/common-fields";
+import { dateField, recorderInitialsField, timeField } from "@/lib/validation/common-fields";
 
 // Validation for the weekly water quality reading form. The params stay as
 // strings (form inputs); the caller parses them to numbers on submit, same as
@@ -39,6 +39,7 @@ export const waterQualitySchema = z
     phSource: z.enum(PH_SOURCES),
     ...paramFields,
     notes: z.string().max(2000, "Keep notes under 2000 characters").optional(),
+    recorderInitials: recorderInitialsField,
   })
   .superRefine((values, ctx) => {
     const hasAnyParam = WATER_QUALITY_PARAMS.some((p) => values[p.key]?.trim());

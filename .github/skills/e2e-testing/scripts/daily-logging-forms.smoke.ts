@@ -418,22 +418,31 @@ test.describe("e2e smoke", () => {
     const stoppedName = systemNames.find((name) => name !== "Graham");
     expect(stoppedName).toBeDefined();
     await page.getByRole("checkbox", { name: `${stoppedName} water running` }).uncheck();
+    const grahamSump = page.getByRole("checkbox", { name: "Graham sump level checked" });
+    await expect(grahamSump).not.toBeChecked();
+    await grahamSump.check();
+    const initials = page.getByLabel("Your initials (optional)");
+    await initials.fill("CdJ");
     await page.getByRole("button", { name: `Save ${systemCount} checks` }).click();
     await expectSavedInPlace(page, "daily-check", "Daily check saved.");
     await expect(page.getByLabel("Graham notes")).toHaveValue("");
+    await expect(initials).toHaveValue("");
 
     const rows = dbQuery(`
       select sys.name, dc.system_id, dc.check_type, dc.water_running,
-        dc.temperature, dc.checked_at
+        dc.temperature, dc.checked_at, dc.sump_level_checked, dc.recorder_initials
       from core.daily_checks as dc
       join core.systems as sys on sys.id = dc.system_id
       where dc.notes = '${RUN_TAG} AM check'
     `);
     expect(rows).toHaveLength(systemCount);
+    expect(rows.every((row) => row.recorder_initials === "CdJ")).toBe(true);
     expect(new Set(rows.map((row) => row.checked_at)).size).toBe(1);
     const check = rows.find((row) => Number(row.system_id) === grahamSystemId);
     expect(check?.check_type).toBe("AM");
     expect(check?.water_running).toBe(true);
+    expect(rows.filter((row) => row.sump_level_checked === true).map((row) => row.name)).toEqual(["Graham"]);
+    expect(rows.filter((row) => row.sump_level_checked === false)).toHaveLength(systemCount - 1);
     expect(Number(check?.temperature)).toBe(12.5);
     expect(localDateOf(String(check?.checked_at))).toBe(todayDateString());
     expect(rows.filter((row) => row.water_running === false).map((row) => row.name)).toEqual([
@@ -449,15 +458,46 @@ test.describe("e2e smoke", () => {
       "aria-pressed",
       "true",
     );
+    await expect(grahamSump).not.toBeChecked();
     await fillDailyCheckRound(page, { notes: `${RUN_TAG} AM check again` });
     await page.getByRole("button", { name: `Save ${systemCount} checks` }).click();
     await expectSavedInPlace(page, "daily-check", "Daily check saved.");
-    const secondRows = dbQuery(`select id, check_type from core.daily_checks
+    const secondRows = dbQuery(`select id, check_type, recorder_initials from core.daily_checks
       where notes = ${sqlLiteral(`${RUN_TAG} AM check again`)}`);
     expect(secondRows).toHaveLength(systemCount);
-    expect(secondRows.every((row) => row.check_type === "AM")).toBe(true);
+    expect(secondRows.every((row) => row.check_type === "AM" && row.recorder_initials === null)).toBe(true);
     expect(dbQuery(`select id from core.daily_checks
       where notes = ${sqlLiteral(`${RUN_TAG} AM check`)}`)).toHaveLength(systemCount);
+  });
+
+  test("PM round saves its own sump checklist", async ({ page }) => {
+    await login(page);
+    await gotoHydrated(page, "/protected/daily-operations?type=daily-check&check=PM");
+    const notes = `${RUN_TAG} PM sump`;
+    const count = await fillDailyCheckRound(page, { notes });
+    await page.getByLabel("Date").fill(daysAgoDateString(3));
+    await page.getByRole("checkbox", { name: "Nursery sump level checked" }).check();
+    await page.getByRole("button", { name: `Save ${count} checks` }).click();
+    await expectSavedInPlace(page, "daily-check", "Daily check saved.");
+    const rows = dbQuery(`select s.name, dc.check_type, dc.sump_level_checked
+      from core.daily_checks dc join core.systems s on s.id = dc.system_id
+      where dc.notes = ${sqlLiteral(notes)}`);
+    expect(rows).toHaveLength(count);
+    expect(rows.every((row) => row.check_type === "PM" && row.sump_level_checked === (row.name === "Nursery"))).toBe(true);
+  });
+
+  test("maintenance rejects initials with non-letters and saves nothing", async ({ page }) => {
+    const notes = `${RUN_TAG} invalid initials`;
+    await login(page);
+    await gotoHydrated(page, "/protected/daily-operations?type=maintenance-log");
+    await page.getByLabel("System", { exact: true }).selectOption(String(grahamSystemId));
+    await page.getByLabel("Sump flush").check();
+    await page.getByLabel("Notes").fill(notes);
+    await page.getByLabel("Your initials (optional)").fill("C.J");
+    await page.getByRole("button", { name: "Save maintenance log" }).click();
+    await expect(page.getByText("Use letters only, like IN or CdJ", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Your initials (optional)")).toHaveValue("C.J");
+    expect(dbQuery(`select id from core.maintenance_logs where notes = ${sqlLiteral(notes)}`)).toHaveLength(0);
   });
 
   test("daily check blocks the round until every system has a temperature", async ({ page }) => {
@@ -1368,14 +1408,18 @@ test.describe("P1 database-owned systems and Chemical addition quick picks", () 
   test.skip(!ADMIN_PASSWORD, "E2E_TEST_ADMIN_PASSWORD not set");
 
   const tag = `${RUN_TAG} P1 chemical`;
-  let systems: { id: number; name: string }[] = [];
+  let systems: { id: number; name: string; hasActiveAnimals: boolean }[] = [];
   let grahamSystemId: number;
   let cBalanceCatalogId: number;
   let referencedAdditionId: number;
 
   test.beforeAll(() => {
-    systems = dbQuery(`select id, name from core.systems order by name, id`).map(
-      (row) => ({ id: Number(row.id), name: String(row.name) }),
+    systems = dbQuery(`select s.id, s.name, exists (
+      select 1 from core.animals a join core.tanks t on t.id = a.tank_id
+      where t.system_id = s.id and a.status = 'active'
+    ) as has_active_animals
+    from core.systems s order by s.daily_operations_order nulls last, s.name, s.id`).map(
+      (row) => ({ id: Number(row.id), name: String(row.name), hasActiveAnimals: row.has_active_animals === true }),
     );
     grahamSystemId = systems.find((system) => system.name === "Graham")?.id ?? 0;
     cBalanceCatalogId = Number(
@@ -1402,22 +1446,21 @@ test.describe("P1 database-owned systems and Chemical addition quick picks", () 
     ]);
   });
 
-  test("authenticated System selectors match database name/ID order with no display_order column", async ({
+  test("Daily Operations uses the configured system order and preserves picker eligibility", async ({
     page,
   }) => {
-    expect(
-      dbQuery(`select column_name
-        from information_schema.columns
-        where table_schema = 'core'
-          and table_name = 'systems'
-          and column_name = 'display_order'`),
-    ).toHaveLength(0);
+    expect(systems.slice(0, 9).map(({ name }) => name)).toEqual([
+      "Header", "Nursery", "Indoor Quarantine", "Wholey", "Graham", "Larval",
+      "Yum Yum", "Snack Shack", "Outdoor Quarantine",
+    ]);
+    expect(systems.slice(9).map(({ name }) => name)).toContain("Micro-Algae");
 
     await login(page);
     for (const type of [
       "water-quality",
       "chemical-addition",
       "maintenance-log",
+      "health-observation",
     ]) {
       await page.goto(`/protected/daily-operations?type=${type}`);
       const options = await page
@@ -1429,7 +1472,9 @@ test.describe("P1 database-owned systems and Chemical addition quick picks", () 
             name: item.textContent?.trim() ?? "",
           })),
         );
-      expect(options).toEqual(systems);
+      expect(options).toEqual(systems
+        .filter((system) => type !== "health-observation" || system.hasActiveAnimals)
+        .map(({ id, name }) => ({ id, name })));
     }
 
     // Daily check has no selector: it lists one row per system in the same order.

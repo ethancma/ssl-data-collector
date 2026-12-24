@@ -59,8 +59,10 @@ timestamped and attributable like the other logs.
 
 ## 3. Data Collection Cadence
 
-- **AM/PM checks** — daily, every system: water running in all tubes, sump/system
-  temperature, quick visual star/animal health scan. If a check turns up a problem,
+- **AM/PM checks** — daily, every system: water running in all tubes, sump level checked,
+  sump/system temperature, quick visual star/animal health scan. The sump checkbox records
+  an inspection, not whether the level was OK; note issues in the check notes.
+  If a check turns up a problem,
   the tech can flag it and open a linked health observation — but that observation
   doesn't have to be completed on the spot; it's saved as a follow-up and stays
   flagged on the check record until filled in (no separate dashboard nagging beyond
@@ -84,6 +86,12 @@ timestamped and attributable like the other logs.
   configurable **per system** (not one shared interval per task type across all 8
   systems), with due/overdue tracking. Overdue-maintenance email digests go to
   admins/lead techs only, not all techs/volunteers.
+
+Every Daily Operations form, including Star treatments, has an optional initials field (1–8
+letters, such as `IN` or `CdJ`) so people sharing a generic login can tell entries apart.
+Initials sit alongside the signed-in recorder rather than replacing it. They show in History
+and its CSV, and they clear after each save. PM consumption follow-ups store their own
+initials and leave the original feeding's recorder unchanged.
 
 ## 4. Water Quality Testing & Apex Probes
 

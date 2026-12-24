@@ -20,6 +20,7 @@ import {
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
 import { FieldError } from "@/components/forms/field-error";
+import { InitialsField } from "@/components/forms/initials-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   getPacificDateString,
@@ -70,6 +71,7 @@ export function MaintenanceLogForm({
     systemId: defaultSystemId ?? "",
     taskType: "filter_change",
     notes: "",
+    recorderInitials: "",
   });
 
   const {
@@ -106,6 +108,7 @@ export function MaintenanceLogForm({
       system_id: values.systemId,
       task_type: values.taskType,
       notes: nullIfBlank(values.notes),
+      recorder_initials: nullIfBlank(values.recorderInitials),
     });
     if (error) {
       setServerError(error.message);
@@ -205,6 +208,12 @@ export function MaintenanceLogForm({
               message={errors.notes?.message}
             />
           </div>
+
+          <InitialsField
+            idPrefix="maintenance"
+            registration={register("recorderInitials")}
+            error={errors.recorderInitials?.message}
+          />
 
           <FieldError message={serverError ?? undefined} />
           {saved && (
