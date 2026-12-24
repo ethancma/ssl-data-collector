@@ -399,8 +399,8 @@ export function ProtectedSidebar({
               icon: SlidersHorizontal,
             },
             {
-              href: "/protected/settings/feeding-schedules",
-              label: "Feeding schedules",
+              href: "/protected/settings/system-schedules",
+              label: "System schedules",
               icon: CalendarDays,
             },
             {

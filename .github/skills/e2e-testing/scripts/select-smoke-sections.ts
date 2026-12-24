@@ -36,8 +36,8 @@ export const SMOKE_SECTIONS = [
     file: ".github/skills/e2e-testing/scripts/history.smoke.ts",
   },
   {
-    id: "feeding-schedules",
-    file: ".github/skills/e2e-testing/scripts/feeding-schedules.smoke.ts",
+    id: "system-schedules",
+    file: ".github/skills/e2e-testing/scripts/system-schedules.smoke.ts",
   },
   {
     id: "animal-setup",
@@ -140,15 +140,15 @@ const rules: SelectionRule[] = [
     sections: ["history"],
   },
   {
-    description: "feeding schedules (settings, Home due-today item, Systems display)",
+    description: "system schedules (settings, Home due items, Systems display)",
     matches: (file) =>
-      /^app\/protected\/settings\/feeding-schedules(\/|$)/.test(file) ||
-      file === "components/settings/feeding-schedule-manager.tsx" ||
-      file === "lib/systems/feeding-schedule.ts" ||
+      /^app\/protected\/settings\/system-schedules(\/|$)/.test(file) ||
+      /^components\/settings\/(feeding-schedule-editor|system-schedule-manager|schedule-summary-row|weekday-picker)\.tsx$/.test(file) ||
+      /^lib\/systems\/(feeding|activity)-schedule\.ts$/.test(file) ||
       file === "lib/systems/snapshot.ts" ||
       file === "components/systems/snapshot-ui.tsx" ||
       /^app\/protected\/(systems\/data|home\/(data|derivations))\.ts$/.test(file),
-    sections: ["feeding-schedules"],
+    sections: ["system-schedules"],
   },
   {
     description: "animal setup (animals, tank placement, retiring)",

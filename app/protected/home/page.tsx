@@ -1,3 +1,4 @@
+import { AppLink } from "@/components/ui/app-link";
 import { Suspense } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -126,7 +127,18 @@ async function HomeContent() {
             <span className="text-sm font-medium">{s.name}</span>
             <Badge variant="secondary">{s.outstanding.length} open</Badge>
           </div>
-          <span className="text-sm text-muted-foreground">{s.outstanding.join(", ")}</span>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            {s.outstanding.map((item) => (
+              <li key={item.label}>
+                <AppLink
+                  href={item.href}
+                  className="underline decoration-muted-foreground/40 underline-offset-4 hover:text-foreground hover:decoration-foreground focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {item.label}
+                </AppLink>
+              </li>
+            ))}
+          </ul>
         </div>
       ))}
       {allClearSystems.length > 0 && (

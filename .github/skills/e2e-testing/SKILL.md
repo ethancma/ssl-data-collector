@@ -45,7 +45,7 @@ The selector applies this policy:
 | Batch feeding and batch Star treatment logging | `batch-logging.smoke.ts` |
 | Systems page and water-quality trend charts | `systems-trends.smoke.ts` |
 | ISeaU patient lineup/comparison and real-data transformations | `daily-logging-forms.smoke.ts` |
-| Feeding schedules (settings, Home, Systems) | `feeding-schedules.smoke.ts` |
+| System schedules (settings, Home, Systems) | `system-schedules.smoke.ts` |
 | History page (`app/protected/history`, `components/history`, `lib/history`) | `history.smoke.ts` |
 | Animal setup (`app/protected/settings/animal-setup`, its components and validation) | `animal-setup.smoke.ts` |
 | Shared application or runtime files, unknown application or runtime files, shared e2e helpers | Full suite |

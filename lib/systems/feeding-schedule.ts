@@ -1,6 +1,6 @@
 import { addPacificCalendarDays, pacificDateKey } from "@/lib/pacific-date-time";
 
-export const WEEKDAY_LABELS = ["M", "Tu", "W", "Th", "F", "Sa", "Su"] as const;
+export const WEEKDAY_SHORT_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 export const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 
 export const TANK_POSITIONS = ["lower", "upper", "left", "right"] as const;
@@ -103,7 +103,7 @@ export function isoWeekday(dateKey: string) {
 }
 
 export function formatWeekdays(weekdays: readonly number[]) {
-  return [...weekdays].sort((a, b) => a - b).map((day) => WEEKDAY_LABELS[day - 1]).join(" ");
+  return [...weekdays].sort((a, b) => a - b).map((day) => WEEKDAY_SHORT_NAMES[day - 1]).join(", ");
 }
 
 // effectiveFrom is the schedule's updated_at: days up to and including it never count as missed.
