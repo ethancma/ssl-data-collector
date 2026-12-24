@@ -48,7 +48,8 @@ async function SystemSchedulesContent() {
   const [systemsResult, tanksResult, feedingResult, activityResult] = await Promise.all([
     supabase
       .from("systems")
-      .select("id, name, requires_weekly_water_quality")
+      .select("id, name")
+      .order("daily_operations_order", { ascending: true, nullsFirst: false })
       .order("name", { ascending: true })
       .order("id", { ascending: true }),
     supabase
@@ -65,7 +66,6 @@ async function SystemSchedulesContent() {
       systems={(systemsResult.data ?? []).map((system) => ({
         id: system.id,
         name: system.name,
-        requiresWeeklyWaterQuality: system.requires_weekly_water_quality,
       }))}
       tanks={(tanksResult.data ?? []).map((tank) => ({
         id: tank.id,

@@ -129,7 +129,6 @@ export function FeedingScheduleEditor({
         idPrefix={`feeding-system-${system.id}`}
         formLabel={systemLabel}
         daysLabel="Feeding days"
-        multiple
         initialWeekdays={systemSchedule?.weekdays ?? []}
         todayKey={todayKey}
         rule="Due on each day picked. Tank groups below can use their own days."
@@ -201,7 +200,6 @@ export function FeedingScheduleEditor({
                       idPrefix={`feeding-override-${system.id}-${scopeKey}-form`}
                       formLabel={name}
                       daysLabel="Feeding days"
-                      multiple
                       initialWeekdays={override?.weekdays ?? []}
                       todayKey={todayKey}
                       saveLabel="Save override"

@@ -15,8 +15,6 @@ create table core.system_activity_schedules (
 		check (activity in ('water_quality', 'filter_change')),
 	constraint system_activity_schedules_weekdays_check
 		check (core.is_valid_feeding_weekdays(weekdays)),
-	constraint system_activity_schedules_water_quality_one_day_check
-		check (activity <> 'water_quality' or pg_catalog.cardinality(weekdays) = 1),
 	constraint system_activity_schedules_scope_key unique (system_id, activity)
 );
 
@@ -25,9 +23,9 @@ create trigger system_activity_schedules_set_updated_at
 	for each row execute function core.set_updated_at();
 
 comment on table core.system_activity_schedules is
-	'Weekday schedule per system for weekly water-quality tests and filter swaps.';
+	'Weekday schedule per system for water-quality tests and filter swaps.';
 comment on column core.system_activity_schedules.activity is
-	'water_quality (exactly one weekday; any reading that Monday-Sunday week completes it) or filter_change.';
+	'water_quality (each day due until a reading that day) or filter_change (each day due until a filter change that day).';
 comment on column core.system_activity_schedules.weekdays is
 	'ISO weekdays, 1 = Monday to 7 = Sunday; non-empty, no duplicates.';
 comment on column core.system_activity_schedules.updated_at is

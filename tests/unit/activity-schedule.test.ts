@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  deriveFilterSwapStatus,
   deriveSystemActivities,
-  deriveWaterQualityStatus,
+  deriveWeekdayActivityStatus,
   formatScheduleDate,
   latestTimestamp,
   nextScheduledDate,
@@ -19,41 +18,8 @@ const THU = 4;
 const SAT = 6;
 const SUN = 7;
 
-const water = (weekday: number, lastTestedAt: string | null, effectiveFrom = LONG_AGO, now = NOW) =>
-  deriveWaterQualityStatus({ weekday, lastTestedAt, effectiveFrom, now });
 const filter = (weekdays: number[], lastSwapAt: string | null, effectiveFrom = LONG_AGO, now = NOW) =>
-  deriveFilterSwapStatus({ weekdays, lastSwapAt, effectiveFrom, now });
-
-test("water quality is due on its weekday until a reading that week", () => {
-  assert.deepEqual(water(TUE, null), { dueToday: true, nextDueDate: "2026-10-13", overdueSince: null });
-  // Late Monday night Pacific is still this week, even though it is Tuesday in UTC.
-  assert.deepEqual(water(TUE, "2026-10-13T06:30:00Z"), {
-    dueToday: false,
-    nextDueDate: "2026-10-20",
-    overdueSince: null,
-  });
-});
-
-test("a reading from last Sunday does not count for this week", () => {
-  // 2026-10-11 23:30 Pacific (Sunday) is 06:30 UTC on Monday.
-  assert.equal(water(TUE, "2026-10-12T06:30:00Z").dueToday, true);
-});
-
-test("a later weekday is upcoming, not due", () => {
-  assert.deepEqual(water(THU, null), { dueToday: false, nextDueDate: "2026-10-15", overdueSince: null });
-});
-
-test("a past weekday with no reading this week is overdue until the week ends", () => {
-  assert.deepEqual(water(MON, null), { dueToday: false, nextDueDate: "2026-10-19", overdueSince: "2026-10-12" });
-  assert.equal(water(MON, "2026-10-13T16:00:00Z").overdueSince, null);
-  // Sunday night is still the same week; Monday starts fresh.
-  assert.equal(water(MON, null, LONG_AGO, new Date("2026-10-19T06:30:00Z")).overdueSince, "2026-10-12");
-  assert.equal(water(MON, null, LONG_AGO, new Date("2026-10-19T08:00:00Z")).overdueSince, null);
-});
-
-test("water quality set or changed after its weekday is not overdue that week", () => {
-  assert.equal(water(MON, null, "2026-10-12T20:00:00Z").overdueSince, null);
-});
+  deriveWeekdayActivityStatus({ weekdays, lastDoneAt: lastSwapAt, effectiveFrom, now });
 
 test("a filter swap is due on scheduled days and cleared only by a swap that day", () => {
   assert.deepEqual(filter([TUE, SAT], null, "2026-10-12T20:00:00Z"), {
@@ -100,6 +66,23 @@ test("deriveSystemActivities returns null for unscheduled activities", () => {
   });
   assert.equal(result.waterQuality, null);
   assert.deepEqual(result.filterSwap, { dueToday: false, nextDueDate: "2026-10-18", overdueSince: null });
+});
+
+test("water quality picks several days, each due on its own day", () => {
+  const status = (lastTestedAt: string | null) =>
+    deriveSystemActivities({
+      schedules: [{ systemId: 1, activity: "water_quality", weekdays: [MON, TUE, THU], updatedAt: LONG_AGO }],
+      lastTestedAt,
+      lastSwapAt: null,
+      now: NOW,
+    }).waterQuality;
+  // Monday's reading covers Monday only; Tuesday is still due.
+  assert.deepEqual(status("2026-10-12T18:00:00Z"), { dueToday: true, nextDueDate: "2026-10-13", overdueSince: null });
+  // Late Monday night Pacific (Tuesday in UTC) still counts for Monday.
+  assert.equal(status("2026-10-13T06:30:00Z")?.dueToday, true);
+  // Nothing since last Thursday: Monday is overdue.
+  assert.equal(status("2026-10-08T18:00:00Z")?.overdueSince, "2026-10-12");
+  assert.deepEqual(status("2026-10-13T18:00:00Z"), { dueToday: false, nextDueDate: "2026-10-15", overdueSince: null });
 });
 
 test("nextScheduledDate includes the start day and wraps the week", () => {

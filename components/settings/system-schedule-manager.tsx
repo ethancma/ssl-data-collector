@@ -19,7 +19,7 @@ import {
 } from "@/lib/systems/activity-schedule";
 import { formatWeekdays } from "@/lib/systems/feeding-schedule";
 
-type SystemOption = { id: number; name: string; requiresWeeklyWaterQuality: boolean };
+type SystemOption = { id: number; name: string };
 type TankOption = { id: number; systemId: number; name: string };
 
 export type ActivityScheduleRecord = {
@@ -35,8 +35,8 @@ const ACTIVITY_COPY = {
   water_quality: {
     title: "Water quality",
     saveLabel: "Save water quality",
-    daysLabel: "Test day",
-    rule: "Any water-quality entry that Monday–Sunday week counts, even if early or partial.",
+    daysLabel: "Test days",
+    rule: "Due on each day picked. A water-quality entry logged that day clears it.",
   },
   filter_change: {
     title: "Filter swaps",
@@ -191,11 +191,6 @@ export function SystemScheduleManager({
                 title={copy.title}
                 actionTarget={copy.title.toLowerCase()}
                 summary={record ? formatWeekdays(record.weekdays) : null}
-                detail={
-                  activity === "water_quality" && !record && system.requiresWeeklyWaterQuality
-                    ? "Weekly test required; any day counts"
-                    : null
-                }
                 next={record ? next(record.weekdays) : null}
                 actionLabel={record ? "Edit" : "Set up"}
                 open={openPanel === activity}
@@ -206,7 +201,6 @@ export function SystemScheduleManager({
                   idPrefix={`schedule-${activity}-form`}
                   formLabel={`${copy.title} schedule for ${system.name}`}
                   daysLabel={copy.daysLabel}
-                  multiple={activity === "filter_change"}
                   initialWeekdays={record?.weekdays ?? []}
                   todayKey={todayKey}
                   rule={copy.rule}
