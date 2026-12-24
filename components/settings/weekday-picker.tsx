@@ -14,7 +14,6 @@ function WeekdayPicker({
   name,
   labelledBy,
   describedBy,
-  multiple,
   value,
   disabled,
   onChange,
@@ -22,19 +21,17 @@ function WeekdayPicker({
   name: string;
   labelledBy: string;
   describedBy?: string;
-  multiple: boolean;
   value: readonly number[];
   disabled?: boolean;
   onChange: (weekdays: number[]) => void;
 }) {
   const toggle = (day: number, checked: boolean) => {
-    if (!multiple) return onChange([day]);
     onChange(checked ? [...value, day].sort((a, b) => a - b) : value.filter((current) => current !== day));
   };
 
   return (
     <div
-      role={multiple ? "group" : "radiogroup"}
+      role="group"
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
       className="grid max-w-md grid-cols-7 gap-1"
@@ -48,7 +45,7 @@ function WeekdayPicker({
           >
             <input
               className="absolute inset-0 cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
-              type={multiple ? "checkbox" : "radio"}
+              type="checkbox"
               name={name}
               value={day}
               aria-label={WEEKDAY_NAMES[index]}
@@ -71,7 +68,6 @@ export function WeekdayScheduleForm({
   idPrefix,
   formLabel,
   daysLabel,
-  multiple,
   initialWeekdays,
   todayKey,
   rule,
@@ -84,7 +80,6 @@ export function WeekdayScheduleForm({
   idPrefix: string;
   formLabel: string;
   daysLabel: string;
-  multiple: boolean;
   initialWeekdays: readonly number[];
   todayKey: string;
   rule?: string;
@@ -124,7 +119,6 @@ export function WeekdayScheduleForm({
         name={`${idPrefix}-weekdays`}
         labelledBy={`${idPrefix}-days`}
         describedBy={`${idPrefix}-preview${rule ? ` ${idPrefix}-rule` : ""}`}
-        multiple={multiple}
         value={selected}
         disabled={pending}
         onChange={(weekdays) => {
@@ -138,7 +132,7 @@ export function WeekdayScheduleForm({
             Next: <span className="font-medium">{formatScheduleDate(nextKey, todayKey)}</span>
           </>
         ) : (
-          <span className="text-muted-foreground">Pick {multiple ? "at least one day" : "a day"} to save.</span>
+          <span className="text-muted-foreground">Pick at least one day to save.</span>
         )}
       </p>
       {rule && (

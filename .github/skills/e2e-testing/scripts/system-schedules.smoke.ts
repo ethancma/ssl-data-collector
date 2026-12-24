@@ -129,9 +129,18 @@ test.describe("system schedules", () => {
     await expect(waterForm.getByRole("button", { name: "Save water quality" })).toBeDisabled();
     await waterForm.getByLabel(WEEKDAY_NAMES[TOMORROW - 1], { exact: true }).check();
     await expect(waterForm).toContainText("Next: Tomorrow");
-    // Water quality takes one day: picking another replaces it.
+    // Water quality takes several days, like filter swaps.
     await waterForm.getByLabel(WEEKDAY_NAMES[TODAY - 1], { exact: true }).check();
     await expect(waterForm).toContainText("Next: Today");
+    await waterForm.getByRole("button", { name: "Save water quality" }).click();
+    await expect(page.getByRole("status")).toContainText(`Water quality for ${SYSTEM_NAME} saved`);
+    expect(activityRows()).toEqual([
+      { activity: "water_quality", weekdays: [TODAY, TOMORROW].sort((a, b) => a - b) },
+    ]);
+
+    // Back to today only, so later Home checks see one due day.
+    await page.getByRole("button", { name: "Edit water quality" }).click();
+    await waterForm.getByLabel(WEEKDAY_NAMES[TOMORROW - 1], { exact: true }).uncheck();
     await waterForm.getByRole("button", { name: "Save water quality" }).click();
     await expect(page.getByRole("status")).toContainText(`Water quality for ${SYSTEM_NAME} saved`);
 
@@ -299,8 +308,8 @@ test.describe("system schedules", () => {
         ),
       ).toThrow();
     }
-    // Water quality takes exactly one day; one row per system and activity.
-    for (const [activity, weekdays] of [["water_quality", "array[1,2]::smallint[]"], ["filter_change", "array[]::smallint[]"], ["pump_check", "array[1]::smallint[]"]]) {
+    // Days must be valid and the activity known; one row per system and activity.
+    for (const [activity, weekdays] of [["water_quality", "array[]::smallint[]"], ["filter_change", "array[1,1]::smallint[]"], ["pump_check", "array[1]::smallint[]"]]) {
       expect(() =>
         dbQuery(`insert into core.system_activity_schedules (system_id, activity, weekdays) values (${systemId}, '${activity}', ${weekdays})`),
       ).toThrow();
@@ -312,5 +321,17 @@ test.describe("system schedules", () => {
     expect(() =>
       dbQuery(`insert into core.feeding_schedules (system_id, weekdays) values (${systemId}, array[1]::smallint[])`),
     ).toThrow();
+  });
+
+  test("the System picker matches Daily Operations order", async ({ page }) => {
+    await login(page);
+    const picker = page.getByRole("combobox", { name: "System", exact: true });
+
+    await page.goto("/protected/daily-operations?type=water-quality");
+    await expect(picker.locator(`option[value="${systemId}"]`)).toHaveText(SYSTEM_NAME);
+    const dailyOptions = await picker.locator("option:not([value=''])").allTextContents();
+
+    await page.goto("/protected/settings/system-schedules");
+    await expect(picker.locator("option")).toHaveText(dailyOptions);
   });
 });

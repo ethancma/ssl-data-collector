@@ -164,7 +164,11 @@ test("a water-quality weekday replaces the weekly requirement for that system on
         { system_id, check_type: "PM", checked_at: "2026-10-13T20:00:00.000Z" },
       ]),
       activitySchedules: [activity("water_quality", [weekday])],
-      waterQualityReadings: [{ system_id: 2, tested_at: "2026-10-12T18:00:00.000Z", ph: 8 }],
+      // Graham last tested Thursday 10-08, so only days after that can be due.
+      waterQualityReadings: [
+        { system_id: 1, tested_at: "2026-10-08T18:00:00.000Z", ph: 8 },
+        { system_id: 2, tested_at: "2026-10-12T18:00:00.000Z", ph: 8 },
+      ],
     });
 
   assert.deepEqual(labels(deriveHomeDashboard(source(2), TUESDAY_NOW)), [

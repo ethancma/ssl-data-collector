@@ -3,7 +3,7 @@ import { isoWeekday } from "@/lib/systems/feeding-schedule";
 
 export type ScheduledActivity = "water_quality" | "filter_change";
 
-// Filter swaps missed longer ago than this are not reported; loaders fetch at least this window of logs.
+// Scheduled days missed longer ago than this are not reported; loaders fetch at least this window of logs.
 export const OVERDUE_LOOKBACK_DAYS = 28;
 
 export type ActivityScheduleRow = {
@@ -56,23 +56,23 @@ export function formatScheduleDate(dateKey: string, todayKey: string) {
   });
 }
 
-// Only a filter change logged on the scheduled day clears it that day; any later one clears a missed day.
+// Only an entry logged on a scheduled day clears it that day; any later one clears a missed day.
 // effectiveFrom is the schedule's updated_at: days up to and including it never count as missed.
-export function deriveFilterSwapStatus(input: {
+export function deriveWeekdayActivityStatus(input: {
   weekdays: readonly number[];
-  lastSwapAt: string | null;
+  lastDoneAt: string | null;
   effectiveFrom: string;
   now: Date;
 }): ActivityStatus {
   const todayKey = pacificDateKey(input.now);
-  const swapKey = input.lastSwapAt ? pacificDateKey(input.lastSwapAt) : null;
+  const doneKey = input.lastDoneAt ? pacificDateKey(input.lastDoneAt) : null;
   const scheduled = (key: string) => input.weekdays.includes(isoWeekday(key));
-  const dueToday = scheduled(todayKey) && swapKey !== todayKey;
+  const dueToday = scheduled(todayKey) && doneKey !== todayKey;
 
   const starts = [
     addPacificCalendarDays(todayKey, -OVERDUE_LOOKBACK_DAYS),
     addPacificCalendarDays(pacificDateKey(input.effectiveFrom), 1),
-    ...(swapKey ? [addPacificCalendarDays(swapKey, 1)] : []),
+    ...(doneKey ? [addPacificCalendarDays(doneKey, 1)] : []),
   ];
   let overdueSince: string | null = null;
   for (let key = starts.reduce((max, start) => (start > max ? start : max)); key < todayKey; key = addPacificCalendarDays(key, 1)) {
@@ -86,27 +86,6 @@ export function deriveFilterSwapStatus(input: {
     dueToday,
     nextDueDate: dueToday ? todayKey : nextScheduledDate(input.weekdays, addPacificCalendarDays(todayKey, 1)),
     overdueSince,
-  };
-}
-
-// Any reading in the Monday-Sunday Pacific week completes it, whether early, late, or partial.
-export function deriveWaterQualityStatus(input: {
-  weekday: number;
-  lastTestedAt: string | null;
-  effectiveFrom: string;
-  now: Date;
-}): ActivityStatus {
-  const todayKey = pacificDateKey(input.now);
-  const weekStart = addPacificCalendarDays(todayKey, 1 - isoWeekday(todayKey));
-  const dueKey = addPacificCalendarDays(weekStart, input.weekday - 1);
-  const testedKey = input.lastTestedAt ? pacificDateKey(input.lastTestedAt) : null;
-  const tested = testedKey !== null && testedKey >= weekStart;
-
-  return {
-    dueToday: !tested && dueKey === todayKey,
-    nextDueDate: !tested && dueKey >= todayKey ? dueKey : addPacificCalendarDays(dueKey, 7),
-    overdueSince:
-      !tested && dueKey < todayKey && dueKey > pacificDateKey(input.effectiveFrom) ? dueKey : null,
   };
 }
 
@@ -127,17 +106,17 @@ export function deriveSystemActivities(input: {
   const filter = find("filter_change");
   return {
     waterQuality: water
-      ? deriveWaterQualityStatus({
-          weekday: water.weekdays[0],
-          lastTestedAt: input.lastTestedAt,
+      ? deriveWeekdayActivityStatus({
+          weekdays: water.weekdays,
+          lastDoneAt: input.lastTestedAt,
           effectiveFrom: water.updatedAt,
           now: input.now,
         })
       : null,
     filterSwap: filter
-      ? deriveFilterSwapStatus({
+      ? deriveWeekdayActivityStatus({
           weekdays: filter.weekdays,
-          lastSwapAt: input.lastSwapAt,
+          lastDoneAt: input.lastSwapAt,
           effectiveFrom: filter.updatedAt,
           now: input.now,
         })
