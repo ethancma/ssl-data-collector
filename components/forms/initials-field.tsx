@@ -17,7 +17,6 @@ export function InitialsField({
   label?: string;
 }) {
   const id = `${idPrefix}-initials`;
-  const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
 
   return (
@@ -32,12 +31,9 @@ export function InitialsField({
         spellCheck={false}
         maxLength={RECORDER_INITIALS_MAX}
         aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${hintId} ${errorId}` : hintId}
+        aria-describedby={error ? errorId : undefined}
         {...registration}
       />
-      <p id={hintId} className="text-sm text-muted-foreground">
-        Add these when you share a login, like IN or CdJ.
-      </p>
       <FieldError id={errorId} message={error} />
     </div>
   );
