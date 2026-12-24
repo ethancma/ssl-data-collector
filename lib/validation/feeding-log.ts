@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { dateField, idField, timeField } from "@/lib/validation/common-fields";
+import { dateField, idField, recorderInitialsField, timeField } from "@/lib/validation/common-fields";
 
 export const feedingLogSchema = z.object({
   date: dateField,
@@ -24,4 +24,5 @@ export const feedingLogSchema = z.object({
       "Enter an amount greater than 0",
     ),
   notes: z.string().max(2000, "Keep notes under 2000 characters").optional(),
+  recorderInitials: recorderInitialsField,
 });

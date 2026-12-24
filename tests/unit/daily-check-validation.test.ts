@@ -15,6 +15,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   systemId: "3",
   requiresTemperature: true,
   waterRunning: true,
+  sumpLevelChecked: false,
   temperature: "54.5",
   notes: "",
   ...overrides,
@@ -22,17 +23,18 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 
 test("a full round parses each system row into insert-ready values", () => {
   const result = dailyCheckSchema.parse(
-    round([row(), row({ systemId: "7", waterRunning: false, temperature: " 32 " })]),
+    round([row({ sumpLevelChecked: true }), row({ systemId: "7", waterRunning: false, temperature: " 32 " })]),
   );
   assert.deepEqual(
-    result.systems.map(({ systemId, waterRunning, temperature }) => ({
+    result.systems.map(({ systemId, waterRunning, sumpLevelChecked, temperature }) => ({
       systemId,
       waterRunning,
+      sumpLevelChecked,
       temperature,
     })),
     [
-      { systemId: 3, waterRunning: true, temperature: 12.5 },
-      { systemId: 7, waterRunning: false, temperature: 0 },
+      { systemId: 3, waterRunning: true, sumpLevelChecked: true, temperature: 12.5 },
+      { systemId: 7, waterRunning: false, sumpLevelChecked: false, temperature: 0 },
     ],
   );
 });

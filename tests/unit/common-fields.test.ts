@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { chemicalAdditionSchema } from "@/lib/validation/chemical-addition";
-import { dateField, idField, timeField } from "@/lib/validation/common-fields";
+import { dateField, idField, recorderInitialsField, timeField } from "@/lib/validation/common-fields";
 import { dailyCheckSchema } from "@/lib/validation/daily-check";
 import { feedingLogSchema } from "@/lib/validation/feeding-log";
 import { healthObservationSchema } from "@/lib/validation/health-observation";
@@ -46,6 +46,16 @@ test("idField converts positive integer strings and rejects everything else", ()
     const result = schema.safeParse(value);
     assert.equal(result.success, false, value);
     assert.equal(firstMessage(result), "Select a system", value);
+  }
+});
+
+test("recorderInitialsField keeps case, trims, allows blank, and rejects non-letters", () => {
+  for (const [input, expected] of [["IN", "IN"], ["CdJ", "CdJ"], ["  cdj ", "cdj"], ["", ""], ["ABCDEFGH", "ABCDEFGH"]]) {
+    assert.equal(recorderInitialsField.parse(input), expected, input);
+  }
+  assert.equal(firstMessage(recorderInitialsField.safeParse("ABCDEFGHI")), "Use up to 8 letters");
+  for (const value of ["C.J", "I N", "J-D", "1N", "É"]) {
+    assert.equal(firstMessage(recorderInitialsField.safeParse(value)), "Use letters only, like IN or CdJ", value);
   }
 });
 

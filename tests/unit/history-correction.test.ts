@@ -22,6 +22,22 @@ test("daily check corrections only include changed operational fields", () => {
   });
 });
 
+test("a daily check correction distinguishes not recorded from not checked", () => {
+  for (const [current, draft, expected] of [[null, "false", false], [true, "", null]] as const) {
+    const result = prepareHistoryCorrection(
+      "daily_check",
+      { water_running: true, sump_level_checked: draft, temperature: "", notes: "" },
+      new Set(["sump_level_checked"]),
+      { sump_level_checked: current },
+      "2026-12-02T18:00:00.000Z",
+    );
+    assert.deepEqual(result, {
+      ok: true,
+      correction: { kind: "table", table: "daily_checks", values: { sump_level_checked: expected } },
+    });
+  }
+});
+
 test("feeding consumption sets or clears its checked timestamp only when changed", () => {
   const set = prepareHistoryCorrection(
     "feeding",
@@ -46,7 +62,7 @@ test("feeding consumption sets or clears its checked timestamp only when changed
     "feeding",
     { food_catalog_id: "3", amount_value: "", consumption_status: "", notes: "" },
     new Set(["consumption_status"]),
-    { food_catalog_id: 3, amount_value: null, consumption_status: "unknown", consumption_checked_at: "previous", notes: null },
+    { food_catalog_id: 3, amount_value: null, consumption_status: "unknown", consumption_checked_at: "previous", consumption_recorder_initials: "CdJ", notes: null },
     "2026-12-02T18:00:00.000Z",
   );
   assert.equal(clear.ok, true);
@@ -54,6 +70,7 @@ test("feeding consumption sets or clears its checked timestamp only when changed
     assert.deepEqual(clear.correction.kind === "table" ? clear.correction.values : null, {
       consumption_status: null,
       consumption_checked_at: null,
+      consumption_recorder_initials: null,
     });
   }
 

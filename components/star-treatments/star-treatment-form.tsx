@@ -56,6 +56,7 @@ import {
 } from "@/components/daily-operations/existing-entries-notice";
 import { matchingEntries, recordedMark } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
+import { InitialsField } from "@/components/forms/initials-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -110,6 +111,7 @@ export function StarTreatmentForm({
     concentration: "",
     concentrationUnit: defaultTreatment.concentrationUnit,
     notes: "",
+    recorderInitials: "",
   });
 
   const {
@@ -200,6 +202,7 @@ export function StarTreatmentForm({
           p_treatment_type: treatmentType,
           p_notes: nullIfBlank(values.notes),
           p_catalog_id: catalogId,
+          p_recorder_initials: nullIfBlank(values.recorderInitials),
         }),
       STAR_SCOPE_TEXT.nounPlural,
     );
@@ -424,6 +427,12 @@ export function StarTreatmentForm({
               message={errors.notes?.message}
             />
           </div>
+
+          <InitialsField
+            idPrefix="star-treatment"
+            registration={register("recorderInitials")}
+            error={errors.recorderInitials?.message}
+          />
 
           <FieldError role="alert" message={serverError ?? undefined} />
 

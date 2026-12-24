@@ -67,6 +67,8 @@ flowchart TD
 
 The trigger definitions live in [ci.yml](../.github/workflows/ci.yml) and
 [release.yml](../.github/workflows/release.yml).
+The `verify` job and both E2E jobs run in parallel. All three still gate merges and
+releases. The E2E jobs install only the Chromium headless shell used by Playwright.
 CI never uses the hosted databases for its browser suites. Public build configuration
 and runtime secrets are environment-specific, so each release rebuilds the same source
 commit for its target; it does not copy staging data, users, or secrets to production.

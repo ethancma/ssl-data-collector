@@ -74,14 +74,17 @@ export type HistoryRow = {
   data_source: HistoryDataSource;
   entered_at: string;
   notes: string | null;
+  recorder_initials?: string | null;
   check_type?: string | null;
   water_running?: boolean | null;
+  sump_level_checked?: boolean | null;
   temperature?: number | null;
   food_name?: string | null;
   amount_value?: number | null;
   amount_unit?: string | null;
   consumption_status?: string | null;
   consumption_checked_at?: string | null;
+  consumption_recorder_initials?: string | null;
   ph_source?: string | null;
   out_of_range?: string[] | null;
   chemical_name?: string | null;
@@ -158,10 +161,11 @@ const SYSTEM = textColumn("system_name", "System", (row) => row.system_name);
 const TANK = textColumn("tank_name", "Tank", (row) => row.tank_name);
 const ANIMAL = textColumn("animal_name", "Animal", (row) => row.animal_name);
 const RECORDED_BY = textColumn("recorded_by_name", "Recorded by", (row) => row.recorded_by_name ?? "Unknown");
+const INITIALS = textColumn("recorder_initials", "Initials", (row) => row.recorder_initials);
 const SOURCE = textColumn("data_source", "Source", (row) => SOURCE_LABELS[row.data_source], false);
 const NOTES = textColumn("notes", "Notes", (row) => row.notes, false);
 
-const ALL_COLUMNS: HistoryColumn[] = [TIME, DATASET, SYSTEM, TANK, ANIMAL, RECORDED_BY, SOURCE];
+const ALL_COLUMNS: HistoryColumn[] = [TIME, DATASET, SYSTEM, TANK, ANIMAL, RECORDED_BY, INITIALS, SOURCE];
 
 export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
   daily_check: [
@@ -169,8 +173,11 @@ export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
     SYSTEM,
     textColumn("check_type", "Check", (row) => row.check_type),
     textColumn("water_running", "Water running", (row) => yesNo(row.water_running)),
+    textColumn("sump_level_checked", "Sump level checked", (row) =>
+      row.sump_level_checked == null ? "Not recorded" : yesNo(row.sump_level_checked)),
     numberColumn("temperature", "Temperature (°C)", (row) => row.temperature),
     RECORDED_BY,
+    INITIALS,
     SOURCE,
     NOTES,
   ],
@@ -183,7 +190,9 @@ export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
     { ...numberColumn("amount_value", "Amount", (row) => row.amount_value), numeric: false, text: (row) => quantity(row.amount_value, row.amount_unit) },
     textColumn("consumption_status", "Consumption", (row) => capitalize(row.consumption_status)),
     textColumn("consumption_checked_at", "Checked", (row) => (row.consumption_checked_at ? formatHistoryTime(row.consumption_checked_at) : "")),
+    textColumn("consumption_recorder_initials", "Consumption initials", (row) => row.consumption_recorder_initials),
     RECORDED_BY,
+    INITIALS,
     SOURCE,
     NOTES,
   ],
@@ -196,6 +205,7 @@ export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
       flag: (row) => row.out_of_range?.includes(param.key) ?? false,
     })),
     RECORDED_BY,
+    INITIALS,
     SOURCE,
     NOTES,
   ],
@@ -206,6 +216,7 @@ export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
     { ...numberColumn("amount", "Amount", (row) => row.amount), numeric: false, text: (row) => quantity(row.amount, row.unit) },
     textColumn("reason", "Reason", (row) => row.reason),
     RECORDED_BY,
+    INITIALS,
     SOURCE,
     NOTES,
   ],
@@ -220,6 +231,7 @@ export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
     numberColumn("arm_curling_percent", "Arms curling (%)", (row) => row.arm_curling_percent),
     textColumn("has_photo", "Photo", (row) => yesNo(row.has_photo)),
     RECORDED_BY,
+    INITIALS,
     SOURCE,
     NOTES,
   ],
@@ -228,6 +240,7 @@ export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
     SYSTEM,
     textColumn("task_type", "Task", (row) => (row.task_type ? (MAINTENANCE_TASK_LABELS[row.task_type as keyof typeof MAINTENANCE_TASK_LABELS] ?? row.task_type) : "")),
     RECORDED_BY,
+    INITIALS,
     SOURCE,
     NOTES,
   ],
@@ -240,6 +253,7 @@ export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
     { ...numberColumn("amount", "Amount", (row) => row.amount), numeric: false, text: (row) => quantity(row.amount, row.unit) },
     { ...numberColumn("concentration", "Concentration", (row) => row.concentration), numeric: false, text: (row) => quantity(row.concentration, row.concentration_unit) },
     RECORDED_BY,
+    INITIALS,
     SOURCE,
     NOTES,
   ],
@@ -248,7 +262,7 @@ export const DATASET_COLUMNS: Record<HistoryDataset, HistoryColumn[]> = {
 export const columnsFor = (dataset: HistoryDataset | "all") =>
   dataset === "all" ? ALL_COLUMNS : DATASET_COLUMNS[dataset];
 
-const SHARED_DETAIL_KEYS = new Set(["occurred_at", "system_name", "tank_name", "animal_name", "recorded_by_name", "data_source", "notes"]);
+const SHARED_DETAIL_KEYS = new Set(["occurred_at", "system_name", "tank_name", "animal_name", "recorded_by_name", "recorder_initials", "data_source", "notes"]);
 
 // Every field for the row sheet: the shared ones first, then the dataset's own columns.
 export function detailFields(row: HistoryRow) {

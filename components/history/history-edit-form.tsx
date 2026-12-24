@@ -58,7 +58,7 @@ function draftFromRecord(dataset: HistoryDataset, record: RecordData): Draft {
   switch (dataset) {
     case "daily_check":
       values.water_running = record.water_running === true;
-      addText("temperature");
+      addText("sump_level_checked", "temperature");
       addNotes();
       break;
     case "feeding":
@@ -326,6 +326,11 @@ export function HistoryEditForm({
             <option value="false">No</option>
           </select>
         </div>
+        {selectField("sump_level_checked", "Sump level checked", [
+          { value: "", label: "Not recorded" },
+          { value: "true", label: "Yes" },
+          { value: "false", label: "No" },
+        ])}
         {textField("temperature", "Temperature (°C)", { type: "number", step: "0.01" })}
         {notesField()}
       </>}
