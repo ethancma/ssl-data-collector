@@ -25,7 +25,13 @@ export type DailyOperationsAnimalRow = {
 
 export type DailyOperationsSourceData = {
   systems: { id: number; name: string; requires_temperature: boolean }[];
-  tanks: { id: number; name: string; system_id: number }[];
+  tanks: {
+    id: number;
+    name: string;
+    system_id: number;
+    shelf_position: string | null;
+    size_liters: number | string | null;
+  }[];
   animals: DailyOperationsAnimalRow[];
   waterQualityTargets: {
     id: number;
@@ -77,6 +83,8 @@ export function deriveDailyOperationsOptions(
     id: tank.id,
     name: tank.name,
     systemId: tank.system_id,
+    shelfPosition: tank.shelf_position,
+    sizeLiters: tank.size_liters == null ? null : Number(tank.size_liters),
   }));
   const animalOptions = source.animals.map((animal) => ({
     id: animal.id,

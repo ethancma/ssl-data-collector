@@ -7,6 +7,7 @@ import {
   freezeSelectionForRefresh,
   runBatchSave,
   setAnimalsChecked,
+  sortRoster,
   splitSelection,
   type BatchScopeAnimal,
   type BatchScopeTank,
@@ -178,4 +179,32 @@ test("runBatchSave reports success, server errors, and thrown network failures",
     throw new TypeError("Failed to fetch");
   }, "animals");
   assert.equal(!thrown.ok && thrown.error.kind, "unconfirmed");
+});
+
+test("sortRoster orders by tank position, then tub size, then tank, then animal name", () => {
+  const rosterTanks: BatchScopeTank[] = [
+    { id: 1, name: "Middle", systemId: 1, shelfPosition: null, sizeLiters: 3 },
+    { id: 2, name: "Upper-3L", systemId: 1, shelfPosition: "upper", sizeLiters: 3 },
+    { id: 3, name: "Lower-9L", systemId: 1, shelfPosition: "lower", sizeLiters: 9 },
+    { id: 4, name: "Lower-2.5L", systemId: 1, shelfPosition: "lower", sizeLiters: 2.5 },
+    { id: 5, name: "Lower B", systemId: 1, shelfPosition: "lower", sizeLiters: null },
+    { id: 6, name: "Lower A", systemId: 1, shelfPosition: "lower", sizeLiters: null },
+    { id: 7, name: "Lower A", systemId: 1, shelfPosition: "lower", sizeLiters: null },
+  ];
+  const roster: BatchScopeAnimal[] = [
+    { id: 1, name: "Mid", tankId: 1 },
+    { id: 2, name: "Up", tankId: 2 },
+    { id: 3, name: "nine", tankId: 3 },
+    { id: 4, name: "beta", tankId: 4 },
+    { id: 5, name: "Alpha", tankId: 4 },
+    { id: 6, name: "alpha", tankId: 4 },
+    { id: 7, name: "B", tankId: 5 },
+    { id: 8, name: "A2", tankId: 7 },
+    { id: 9, name: "A1", tankId: 6 },
+  ];
+
+  assert.deepEqual(
+    sortRoster(roster, rosterTanks).map((animal) => animal.id),
+    [5, 6, 4, 3, 9, 8, 7, 2, 1],
+  );
 });

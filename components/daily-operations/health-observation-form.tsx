@@ -2,7 +2,7 @@
 
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
 import { Button } from "@/components/ui/button";
@@ -20,13 +20,12 @@ import {
 } from "@/components/daily-operations/existing-entries-notice";
 import { FieldError } from "@/components/forms/field-error";
 import { InitialsField } from "@/components/forms/initials-field";
-import { Textarea } from "@/components/ui/textarea";
 import {
   getPacificDateString,
   getPacificTimeString,
   parsePacificInstant,
 } from "@/lib/pacific-date-time";
-import { QUICK_PICK_HEADING_CLASS, SELECT_CLASS } from "@/components/forms/form-classes";
+import { SELECT_CLASS } from "@/components/forms/form-classes";
 import {
   animalOptionLabel,
   useSystemScope,
@@ -41,18 +40,42 @@ import {
   SEVERITY_MAX,
   SEVERITY_MIN,
 } from "@/lib/config/reference-data";
-import type {
-  BatchScopeAnimal,
-  BatchScopeSystem,
-  BatchScopeTank,
+import {
+  eligibleAnimalsForScope,
+  sortRoster,
+  type BatchScopeAnimal,
+  type BatchScopeSystem,
+  type BatchScopeTank,
 } from "@/lib/daily-operations/batch-selection";
+import { matchingEntries, recordedMark } from "@/lib/daily-operations/existing-entries";
 import { createClient } from "@/lib/supabase/client";
 import { nullIfBlank } from "@/lib/utils";
 import {
   healthObservationSchema,
   type HealthObservationFormInput,
   type HealthObservationFormValues,
+  type HealthObservationRowInput,
 } from "@/lib/validation/health-observation";
+
+const SEVERITIES = Array.from(
+  { length: SEVERITY_MAX - SEVERITY_MIN + 1 },
+  (_, index) => SEVERITY_MIN + index,
+);
+
+const blankRow = (animal: BatchScopeAnimal): HealthObservationRowInput => ({
+  animalId: String(animal.id),
+  tankId: String(animal.tankId),
+  severity: "",
+  issues: [],
+  spineCount: "",
+  armCurlingPercent: "",
+  notes: "",
+});
+
+const isTouched = (row: HealthObservationRowInput) =>
+  Boolean(row.severity || row.issues?.length || row.notes?.trim());
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 export function HealthObservationForm({
   systems,
@@ -68,21 +91,24 @@ export function HealthObservationForm({
     systems,
     lastSystemStorageKey: "ssl:last-health-system",
   });
-  const tanksInSystem = tanks.filter((tank) => tank.systemId === system?.id);
+  const roster = useMemo(
+    () => sortRoster(
+      eligibleAnimalsForScope({ systemId: system?.id ?? null, tankId: null, animalId: null }, tanks, animals),
+      tanks,
+    ),
+    [animals, tanks, system?.id],
+  );
+  const rosterKey = roster.map((animal) => animal.id).join(",");
+  const animalById = useMemo(() => new Map(animals.map((animal) => [String(animal.id), animal])), [animals]);
+  const tankById = useMemo(() => new Map(tanks.map((tank) => [String(tank.id), tank])), [tanks]);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [savedCount, setSavedCount] = useState<number | null>(null);
 
   const freshValues = (): HealthObservationFormInput => ({
     date: getPacificDateString(),
     time: getPacificTimeString(),
-    animalId: "",
-    tankId: "",
-    severity: "",
-    issues: [],
-    spineCount: "",
-    armCurlingPercent: "",
-    notes: "",
     recorderInitials: "",
+    rows: roster.map(blankRow),
   });
 
   const {
@@ -91,6 +117,7 @@ export function HealthObservationForm({
     reset,
     control,
     watch,
+    getValues,
     setError,
     clearErrors,
     setValue,
@@ -100,292 +127,350 @@ export function HealthObservationForm({
     defaultValues: freshValues(),
   });
 
-  const animalId = watch("animalId");
-  const existing = useExistingEntries("health_observation", watch("date"),
-    animalId ? { animalId: Number(animalId) } : null);
-  const existingMatches = existing.rows;
+  // A new roster (system switch or reload) starts every animal unreviewed.
+  useEffect(() => {
+    reset({ ...getValues(), rows: roster.map(blankRow) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rosterKey captures roster identity
+  }, [rosterKey]);
 
-  const onAnimalChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const animal = animals.find((a) => String(a.id) === e.target.value);
-    setValue("tankId", animal ? String(animal.tankId) : "", {
-      shouldValidate: true,
-    });
-  };
+  const rows = watch("rows");
+  const reviewedCount = rows.filter((row) => row.severity).length;
+  const remainingCount = rows.length - reviewedCount;
+  const canMarkHealthy = rows.some((row) => !row.severity && !row.issues?.length);
+
+  const existing = useExistingEntries("health_observation", watch("date"),
+    roster.length ? { animalIds: roster.map((animal) => animal.id) } : null);
+  const existingMatches = existing.rows;
+  const recordedCount = new Set(existingMatches.map((row) => row.animal_id)).size;
 
   const onSystemChange = (value: string) => {
+    if (rows.some(isTouched) && !window.confirm("Discard your unsaved changes?")) return;
+    setSavedCount(null);
     replaceScopeParams({ system: value || null });
-    setValue("animalId", "");
-    setValue("tankId", "");
+  };
+
+  const markRemainingHealthy = () => {
+    rows.forEach((row, index) => {
+      if (row.severity || row.issues?.length) return;
+      setValue(`rows.${index}.severity`, String(SEVERITY_MIN), { shouldDirty: true });
+      clearErrors(`rows.${index}.severity`);
+    });
   };
 
   const onSubmit = async (values: HealthObservationFormValues) => {
     setServerError(null);
-    setSaved(false);
+    setSavedCount(null);
     const instant = parsePacificInstant(values.date, values.time);
     if (instant.error !== undefined) {
       setError("time", { message: instant.error });
       return;
     }
 
-    const supabase = createClient();
-
-    const { error } = await supabase
+    const recorderInitials = nullIfBlank(values.recorderInitials);
+    const { error } = await createClient()
       .from("health_observations")
-      .insert({
+      .insert(values.rows.map((row) => ({
         observed_at: instant.iso,
-        animal_id: values.animalId,
-        tank_id: values.tankId,
-        severity: values.severity,
-        issues: values.issues,
-        spine_count: values.spineCount,
-        arm_curling_percent: values.armCurlingPercent,
-        notes: nullIfBlank(values.notes),
-        recorder_initials: nullIfBlank(values.recorderInitials),
-      });
+        animal_id: row.animalId,
+        tank_id: row.tankId,
+        severity: row.severity,
+        issues: row.issues,
+        spine_count: row.spineCount,
+        arm_curling_percent: row.armCurlingPercent,
+        notes: nullIfBlank(row.notes),
+        recorder_initials: recorderInitials,
+      })));
     if (error) {
       setServerError(error.message);
       return;
     }
 
-    reset(freshValues());
+    reset({ ...freshValues(), date: values.date });
     rememberSystem();
-    setSaved(true);
+    setSavedCount(values.rows.length);
     existing.refresh();
   };
 
   return (
-    <Card className="w-full max-w-lg">
+    <Card className="w-full max-w-6xl">
       <CardHeader>
-        <CardTitle className="text-2xl">Health observation</CardTitle>
-        <CardDescription>Log an issue observed on an animal.</CardDescription>
+        <CardTitle className="text-2xl">Health observations</CardTitle>
+        <CardDescription>Review every animal in a system, then save them together.</CardDescription>
       </CardHeader>
       <CardContent>
         <HydratedForm noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4 md:gap-5">
-          <input id="health-observation-tank" type="hidden" {...register("tankId")} />
-
-          <DateTimeFields
-            idPrefix="health-observation"
-            date={register("date")}
-            time={register("time")}
-            errors={{ date: errors.date?.message, time: errors.time?.message }}
-          />
-
-          <div className="grid gap-2">
-            <Label htmlFor="health-observation-system">System</Label>
-            <select
-              id="health-observation-system"
-              className={SELECT_CLASS}
-              value={system ? String(system.id) : ""}
-              onChange={(event) => onSystemChange(event.target.value)}
-            >
-              <option value="">Select a system…</option>
-              {systems.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid gap-2">
-            <Label htmlFor="health-observation-animal">Animal</Label>
-            <select
-              id="health-observation-animal"
-              className={SELECT_CLASS}
-              {...register("animalId", { onChange: onAnimalChange })}
-            >
-              <option value="">{system ? "Select an animal…" : "Select a system first"}</option>
-              {tanksInSystem.map((tank) => (
-                <optgroup key={tank.id} label={tank.name}>
-                  {animals
-                    .filter((animal) => animal.tankId === tank.id)
-                    .map((animal) => (
-                      <option key={animal.id} value={animal.id}>
-                        {animalOptionLabel(animal)}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
-            <FieldError
-              id="health-observation-animal-error"
-              message={errors.animalId?.message ?? errors.tankId?.message}
-            />
-            <ExistingEntriesNotice
-              matches={existingMatches}
-              failed={existing.failed}
-              date={existing.date}
-              subject="this animal"
-            />
-          </div>
-
-          <div
-            role="radiogroup"
-            aria-labelledby="health-observation-severity-label"
-            aria-describedby={errors.severity ? "health-observation-severity-error" : undefined}
-            aria-invalid={Boolean(errors.severity)}
-            className="grid gap-2"
-          >
-            <p id="health-observation-severity-label" className={QUICK_PICK_HEADING_CLASS}>
-              Severity ({SEVERITY_MIN} = healthy, {SEVERITY_MAX} = dead)
-            </p>
-            <div className="flex w-fit divide-x divide-input rounded-md border border-input shadow-sm">
-              {Array.from({ length: SEVERITY_MAX - SEVERITY_MIN + 1 }, (_, index) => SEVERITY_MIN + index).map((severity) => (
-                <label key={severity} className="cursor-pointer first:rounded-l-md last:rounded-r-md">
-                  <input
-                    type="radio"
-                    value={severity}
-                    className="peer sr-only"
-                    aria-describedby={errors.severity ? "health-observation-severity-error" : undefined}
-                    {...register("severity")}
-                  />
-                  <span className="flex h-11 w-11 items-center justify-center rounded-[inherit] text-sm font-medium transition-colors peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-reduce:transition-none">
-                    {severity}
-                  </span>
-                </label>
-              ))}
+          <div className="grid gap-4 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:items-start">
+            <div className="grid gap-2">
+              <Label htmlFor="health-observation-system">System</Label>
+              <select
+                id="health-observation-system"
+                className={SELECT_CLASS}
+                value={system ? String(system.id) : ""}
+                onChange={(event) => onSystemChange(event.target.value)}
+              >
+                <option value="">Select a system…</option>
+                {systems.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+              </select>
             </div>
-            <FieldError
-              id="health-observation-severity-error"
-              message={errors.severity?.message}
+            <DateTimeFields
+              idPrefix="health-observation"
+              date={register("date")}
+              time={register("time")}
+              errors={{ date: errors.date?.message, time: errors.time?.message }}
             />
           </div>
 
-          <div className="grid gap-2">
-            <Label>Issues</Label>
-            <Controller
-              control={control}
-              name="issues"
-              render={({ field }) => (
-                <div className="flex flex-col gap-2">
-                  {HEALTH_ISSUE_TYPES.map((issue) => (
-                    <div key={issue} className="grid gap-2">
-                      <div className="flex items-center gap-2">
-                        <Checkbox
-                          id={`health-observation-issue-${issue.replace(/_/g, "-")}`}
-                          checked={field.value?.includes(issue) ?? false}
-                          onCheckedChange={(checked) => {
-                            const current = field.value ?? [];
-                            field.onChange(
-                              checked === true
-                                ? [...current, issue]
-                                : current.filter((i) => i !== issue),
+          {rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Select a system to list its animals.</p>
+          ) : (
+            <section aria-labelledby="health-observation-roster-label" className="grid gap-3">
+              <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+                <div className="grid gap-1">
+                  <h3 id="health-observation-roster-label" className="text-base font-semibold">
+                    {plural(rows.length, "animal")} in {system?.name}
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Severity {SEVERITY_MIN} = healthy, {SEVERITY_MAX} = dead.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+                    {reviewedCount} of {rows.length} reviewed
+                  </p>
+                  {canMarkHealthy && (
+                    <Button type="button" variant="outline" size="sm" onClick={markRemainingHealthy}>
+                      Mark remaining healthy
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <ExistingEntriesNotice
+                matches={existingMatches}
+                failed={existing.failed}
+                date={existing.date}
+                subject={`${recordedCount} of ${rows.length} animals in this system`}
+              />
+
+              <div className="health-roster rounded-md border">
+                <div
+                  aria-hidden="true"
+                  className="health-roster__header gap-x-4 border-b bg-muted/50 px-4 py-2 text-sm font-medium"
+                >
+                  <span>Animal</span>
+                  <span>Severity</span>
+                  <span>Issues</span>
+                  <span className="health-roster__header-notes">Notes</span>
+                </div>
+                <ul className="divide-y">
+                  {rows.map((row, index) => {
+                    const animal = animalById.get(row.animalId);
+                    if (!animal) return null;
+                    const id = `health-observation-${animal.id}`;
+                    const rowErrors = errors.rows?.[index];
+                    const mark = recordedMark(matchingEntries(existingMatches, { animalId: animal.id }));
+                    return (
+                      <li
+                        key={row.animalId}
+                        className={`health-roster__row grid gap-x-4 gap-y-3 px-3 py-4 sm:px-4 ${
+                          row.severity ? "" : "border-l-2 border-l-amber-500 pl-2.5 sm:pl-3.5"
+                        }`}
+                      >
+                        <div className="health-roster__lead">
+                          <div className="grid min-w-0 content-start gap-0.5">
+                            <p id={`${id}-name`} className="font-medium">{animalOptionLabel(animal)}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {tankById.get(row.tankId)?.name}
+                            </p>
+                            {mark && <p className="text-xs text-muted-foreground">{mark}</p>}
+                            {!row.severity && (
+                              <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Unreviewed</p>
+                            )}
+                          </div>
+
+                          <div
+                            role="radiogroup"
+                            aria-labelledby={`${id}-name ${id}-severity-label`}
+                            aria-describedby={rowErrors?.severity ? `${id}-severity-error` : undefined}
+                            aria-invalid={Boolean(rowErrors?.severity)}
+                            className="grid content-start gap-1 sm:shrink-0"
+                          >
+                            <span id={`${id}-severity-label`} className="sr-only">Severity</span>
+                            <div className="flex w-full divide-x divide-input rounded-md border border-input shadow-sm sm:w-fit">
+                              {SEVERITIES.map((severity) => (
+                                <label key={severity} className="flex-1 cursor-pointer first:rounded-l-md last:rounded-r-md sm:flex-none">
+                                  <input
+                                    type="radio"
+                                    value={severity}
+                                    className="peer sr-only"
+                                    {...register(`rows.${index}.severity`)}
+                                  />
+                                  <span className="flex h-11 w-full items-center justify-center rounded-[inherit] text-sm font-medium transition-colors sm:w-11 peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-reduce:transition-none">
+                                    {severity}
+                                  </span>
+                                </label>
+                              ))}
+                            </div>
+                            <FieldError id={`${id}-severity-error`} message={rowErrors?.severity?.message} />
+                          </div>
+                        </div>
+
+                        <Controller
+                          control={control}
+                          name={`rows.${index}.issues`}
+                          render={({ field }) => {
+                            const issues = field.value ?? [];
+                            return (
+                              <div className="grid content-start gap-3">
+                                <div
+                                  role="group"
+                                  aria-labelledby={`${id}-name ${id}-issues-label`}
+                                  className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-4 gap-y-2"
+                                >
+                                  <span id={`${id}-issues-label`} className="sr-only">Issues</span>
+                                  {HEALTH_ISSUE_TYPES.map((issue) => {
+                                    const issueId = `${id}-issue-${issue.replace(/_/g, "-")}`;
+                                    return (
+                                      <div key={issue} className="flex min-h-6 items-center gap-2">
+                                        <Checkbox
+                                          id={issueId}
+                                          checked={issues.includes(issue)}
+                                          onCheckedChange={(checked) => {
+                                            field.onChange(
+                                              checked === true
+                                                ? [...issues, issue]
+                                                : issues.filter((value) => value !== issue),
+                                            );
+                                            if (issue === "spine_drop" && checked !== true) {
+                                              setValue(`rows.${index}.spineCount`, "");
+                                              clearErrors(`rows.${index}.spineCount`);
+                                            }
+                                            if (issue === "arm_curling" && checked !== true) {
+                                              setValue(`rows.${index}.armCurlingPercent`, "");
+                                              clearErrors(`rows.${index}.armCurlingPercent`);
+                                            }
+                                          }}
+                                        />
+                                        <Label htmlFor={issueId} className="whitespace-nowrap font-normal">
+                                          {HEALTH_ISSUE_LABELS[issue]}
+                                        </Label>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+
+                                {(issues.includes("spine_drop") || issues.includes("arm_curling")) && (
+                                  <div className="flex flex-wrap gap-3">
+                                    {issues.includes("spine_drop") && (
+                                      <div className="grid w-32 gap-1.5">
+                                        <Label htmlFor={`${id}-spine-count`}>Spines found</Label>
+                                        <Input
+                                          id={`${id}-spine-count`}
+                                          type="number"
+                                          inputMode="numeric"
+                                          min={1}
+                                          step={1}
+                                          placeholder="Unknown"
+                                          aria-invalid={Boolean(rowErrors?.spineCount)}
+                                          aria-describedby={rowErrors?.spineCount ? `${id}-spine-count-error` : undefined}
+                                          {...register(`rows.${index}.spineCount`)}
+                                        />
+                                        <FieldError id={`${id}-spine-count-error`} message={rowErrors?.spineCount?.message} />
+                                      </div>
+                                    )}
+                                    {issues.includes("arm_curling") && (
+                                      <div className="grid w-40 gap-1.5">
+                                        <Label htmlFor={`${id}-arm-curling-percent`}>
+                                          Arms curling <span aria-hidden="true">*</span>
+                                        </Label>
+                                        <select
+                                          id={`${id}-arm-curling-percent`}
+                                          className={SELECT_CLASS}
+                                          aria-required="true"
+                                          aria-invalid={Boolean(rowErrors?.armCurlingPercent)}
+                                          aria-describedby={rowErrors?.armCurlingPercent ? `${id}-arm-curling-percent-error` : undefined}
+                                          {...register(`rows.${index}.armCurlingPercent`)}
+                                        >
+                                          <option value="">Select…</option>
+                                          {ARM_CURLING_PERCENTAGES.map((percentage) => (
+                                            <option key={percentage} value={percentage}>
+                                              {percentage}%
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <FieldError
+                                          id={`${id}-arm-curling-percent-error`}
+                                          message={rowErrors?.armCurlingPercent?.message}
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
                             );
-                            if (issue === "spine_drop" && checked !== true) {
-                              setValue("spineCount", "");
-                              clearErrors("spineCount");
-                            }
-                            if (issue === "arm_curling" && checked !== true) {
-                              setValue("armCurlingPercent", "");
-                              clearErrors("armCurlingPercent");
-                            }
                           }}
                         />
-                        <Label htmlFor={`health-observation-issue-${issue.replace(/_/g, "-")}`}>
-                          {HEALTH_ISSUE_LABELS[issue]}
-                        </Label>
-                      </div>
-                      {issue === "spine_drop" && field.value?.includes(issue) && (
-                        <div className="ml-6 grid gap-2">
-                          <Label htmlFor="health-observation-spine-count">Spines found</Label>
+
+                        <div className="health-roster__notes grid content-start gap-1.5">
+                          <Label htmlFor={`${id}-notes`} className="health-roster__notes-label">Notes</Label>
                           <Input
-                            id="health-observation-spine-count"
-                            type="number"
-                            inputMode="numeric"
-                            min={1}
-                            step={1}
-                            className="sm:max-w-40"
-                            aria-invalid={Boolean(errors.spineCount)}
-                            aria-describedby={
-                              errors.spineCount
-                                ? "health-observation-spine-count-hint health-observation-spine-count-error"
-                                : "health-observation-spine-count-hint"
-                            }
-                            {...register("spineCount")}
+                            id={`${id}-notes`}
+                            placeholder="Add a note…"
+                            aria-invalid={Boolean(rowErrors?.notes)}
+                            aria-describedby={rowErrors?.notes ? `${id}-notes-error` : undefined}
+                            {...register(`rows.${index}.notes`)}
                           />
-                          <p id="health-observation-spine-count-hint" className="text-sm text-muted-foreground">
-                            Leave blank if unknown.
-                          </p>
-                          <FieldError
-                            id="health-observation-spine-count-error"
-                            message={errors.spineCount?.message}
-                          />
+                          <FieldError id={`${id}-notes-error`} message={rowErrors?.notes?.message} />
                         </div>
-                      )}
-                      {issue === "arm_curling" && field.value?.includes(issue) && (
-                        <div
-                          role="radiogroup"
-                          aria-labelledby="health-observation-arm-curling-percent-label"
-                          aria-describedby={errors.armCurlingPercent ? "health-observation-arm-curling-percent-error" : undefined}
-                          aria-invalid={Boolean(errors.armCurlingPercent)}
-                          aria-required="true"
-                          className="ml-6 grid gap-2"
-                        >
-                          <p id="health-observation-arm-curling-percent-label" className={QUICK_PICK_HEADING_CLASS}>
-                            Percentage of arms curling <span aria-hidden="true">*</span>
-                          </p>
-                          <div className="flex w-fit divide-x divide-input rounded-md border border-input shadow-sm">
-                            {ARM_CURLING_PERCENTAGES.map((percentage) => (
-                              <label key={percentage} className="cursor-pointer first:rounded-l-md last:rounded-r-md">
-                                <input
-                                  type="radio"
-                                  value={percentage}
-                                  className="peer sr-only"
-                                  aria-describedby={errors.armCurlingPercent ? "health-observation-arm-curling-percent-error" : undefined}
-                                  {...register("armCurlingPercent")}
-                                />
-                                <span className="flex h-11 min-w-11 items-center justify-center rounded-[inherit] px-2 text-sm font-medium transition-colors peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-reduce:transition-none">
-                                  {percentage}%
-                                </span>
-                              </label>
-                            ))}
-                          </div>
-                          <FieldError
-                            id="health-observation-arm-curling-percent-error"
-                            message={errors.armCurlingPercent?.message}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            />
-          </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </section>
+          )}
 
           <p className="text-sm text-muted-foreground">
             Photo uploads are temporarily unavailable.
           </p>
 
-          <div className="grid gap-2">
-            <Label htmlFor="health-observation-notes">Notes</Label>
-            <Textarea
-              id="health-observation-notes"
-              rows={3}
-              {...register("notes")}
-            />
-            <FieldError
-              id="health-observation-notes-error"
-              message={errors.notes?.message}
-            />
+          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div className="md:w-56">
+              <InitialsField
+                idPrefix="health-observation"
+                registration={register("recorderInitials")}
+                error={errors.recorderInitials?.message}
+              />
+            </div>
+            <div className="flex flex-col gap-2 md:items-end">
+              <FieldError message={serverError ?? errors.rows?.root?.message ?? errors.rows?.message} />
+              {savedCount !== null && (
+                <p className="text-sm text-emerald-700 dark:text-emerald-400" role="status" aria-live="polite">
+                  Saved {plural(savedCount, "health observation")}.
+                </p>
+              )}
+              {remainingCount > 0 && (
+                <p id="health-observation-save-hint" className="text-sm text-muted-foreground">
+                  Review {plural(remainingCount, "more animal")} to save.
+                </p>
+              )}
+              <Button
+                type="submit"
+                disabled={isSubmitting || rows.length === 0 || remainingCount > 0}
+                aria-describedby={remainingCount > 0 ? "health-observation-save-hint" : undefined}
+              >
+                {isSubmitting
+                  ? "Saving…"
+                  : rows.length === 0
+                    ? "Save observations"
+                    : `Save ${plural(rows.length, "observation")}`}
+              </Button>
+            </div>
           </div>
-
-          <InitialsField
-            idPrefix="health-observation"
-            registration={register("recorderInitials")}
-            error={errors.recorderInitials?.message}
-          />
-
-          <FieldError message={serverError ?? undefined} />
-          {saved && (
-            <p className="text-sm text-emerald-700 dark:text-emerald-400" role="status" aria-live="polite">
-              Health observation saved.
-            </p>
-          )}
-
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Saving…" : "Save observation"}
-          </Button>
         </HydratedForm>
       </CardContent>
     </Card>

@@ -10,17 +10,15 @@ import { dateField, idField, recorderInitialsField, timeField } from "@/lib/vali
 
 const severityMessage = `Enter a whole number from ${SEVERITY_MIN} to ${SEVERITY_MAX}`;
 
-// Severity starts blank and must be entered. Spines found applies only to Spine drop;
-// blank means not counted and saves null.
-export const healthObservationSchema = z.object({
-  date: dateField,
-  time: timeField,
+// Severity starts blank and must be entered on every row, so every animal is reviewed.
+// Spines found applies only to Spine drop; blank means not counted and saves null.
+export const healthObservationRowSchema = z.object({
   animalId: idField("Select an animal"),
   tankId: idField("Select an animal"),
   severity: z
     .string()
     .trim()
-    .min(1, "Enter a severity score")
+    .min(1, "Choose a severity")
     .regex(/^\d+$/, severityMessage)
     .transform(Number)
     .pipe(z.number().int().min(SEVERITY_MIN, severityMessage).max(SEVERITY_MAX, severityMessage)),
@@ -28,7 +26,6 @@ export const healthObservationSchema = z.object({
   spineCount: z.string().trim().optional(),
   armCurlingPercent: z.string().trim().optional(),
   notes: z.string().max(2000, "Keep notes under 2000 characters").optional(),
-  recorderInitials: recorderInitialsField,
 }).superRefine((values, ctx) => {
   if (
     values.issues.includes("spine_drop")
@@ -63,5 +60,13 @@ export const healthObservationSchema = z.object({
     : null,
 }));
 
+export const healthObservationSchema = z.object({
+  date: dateField,
+  time: timeField,
+  recorderInitials: recorderInitialsField,
+  rows: z.array(healthObservationRowSchema).min(1, "Select a system with animals"),
+});
+
+export type HealthObservationRowInput = z.input<typeof healthObservationRowSchema>;
 export type HealthObservationFormInput = z.input<typeof healthObservationSchema>;
 export type HealthObservationFormValues = z.output<typeof healthObservationSchema>;

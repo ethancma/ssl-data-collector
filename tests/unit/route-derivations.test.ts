@@ -14,8 +14,8 @@ const source: DailyOperationsSourceData = {
     { id: 2, name: "Micro-Algae", requires_temperature: false },
   ],
   tanks: [
-    { id: 10, name: "Graham 1", system_id: 1 },
-    { id: 20, name: "Moss 1", system_id: 2 },
+    { id: 10, name: "Graham 1", system_id: 1, shelf_position: "lower", size_liters: "9.5" },
+    { id: 20, name: "Moss 1", system_id: 2, shelf_position: null, size_liters: null },
   ],
   animals: [
     { id: 100, name: "Sitara", tank_id: 10, species_id: 7, tracking_type: "individual" },
@@ -36,6 +36,10 @@ test("derives animal scope from tanks that hold animals and marks cohorts", () =
   const options = deriveDailyOperationsOptions(source);
 
   assert.deepEqual(options.animalTanks.map((tank) => tank.id), [10, 20]);
+  assert.deepEqual(
+    options.tanks.map(({ shelfPosition, sizeLiters }) => [shelfPosition, sizeLiters]),
+    [["lower", 9.5], [null, null]],
+  );
   assert.deepEqual(options.animalSystems.map((system) => system.id), [1, 2]);
   assert.deepEqual(
     options.animals.map((animal) => animal.detail),
