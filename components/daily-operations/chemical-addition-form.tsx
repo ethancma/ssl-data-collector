@@ -2,7 +2,6 @@
 
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -77,7 +76,6 @@ export function ChemicalAdditionForm({
   catalogLoadError?: string;
   defaultSystemId?: string;
 }) {
-  const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const defaultCatalog = catalogs[0] ?? null;
@@ -166,7 +164,6 @@ export function ChemicalAdditionForm({
     reset(freshValues());
     setSaved(true);
     existing.refresh();
-    router.refresh();
   };
 
   return (
