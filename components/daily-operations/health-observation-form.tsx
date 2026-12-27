@@ -41,6 +41,7 @@ import {
   SEVERITY_MIN,
 } from "@/lib/config/reference-data";
 import {
+  eligibleAnimalsForScope,
   sortRoster,
   type BatchScopeAnimal,
   type BatchScopeSystem,
@@ -90,12 +91,13 @@ export function HealthObservationForm({
     systems,
     lastSystemStorageKey: "ssl:last-health-system",
   });
-  const roster = useMemo(() => {
-    const tankIds = new Set(
-      tanks.filter((tank) => tank.systemId === system?.id).map((tank) => tank.id),
-    );
-    return sortRoster(animals.filter((animal) => tankIds.has(animal.tankId)), tanks);
-  }, [animals, tanks, system?.id]);
+  const roster = useMemo(
+    () => sortRoster(
+      eligibleAnimalsForScope({ systemId: system?.id ?? null, tankId: null, animalId: null }, tanks, animals),
+      tanks,
+    ),
+    [animals, tanks, system?.id],
+  );
   const rosterKey = roster.map((animal) => animal.id).join(",");
   const animalById = useMemo(() => new Map(animals.map((animal) => [String(animal.id), animal])), [animals]);
   const tankById = useMemo(() => new Map(tanks.map((tank) => [String(tank.id), tank])), [tanks]);

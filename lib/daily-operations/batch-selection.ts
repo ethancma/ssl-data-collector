@@ -61,7 +61,7 @@ export function sortRoster(animals: BatchScopeAnimal[], tanks: BatchScopeTank[])
   const tankById = new Map(tanks.map((tank) => [tank.id, tank]));
   const tankKey = (tankId: number) => {
     const tank = tankById.get(tankId);
-    const position = TANK_POSITIONS.indexOf(tank?.shelfPosition as (typeof TANK_POSITIONS)[number]);
+    const position = (TANK_POSITIONS as readonly (string | null | undefined)[]).indexOf(tank?.shelfPosition);
     return {
       position: position === -1 ? Infinity : position,
       size: tank?.sizeLiters ?? Infinity,
