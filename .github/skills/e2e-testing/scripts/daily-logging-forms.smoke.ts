@@ -256,7 +256,8 @@ test.describe("e2e smoke", () => {
 
     await login(page);
     const operationSelect = page.getByRole("combobox", { name: "Operation" });
-    await page.goto("/protected/daily-operations");
+    // Let the AM check's entry lookup finish; navigating mid-request aborts it.
+    await gotoHydrated(page, "/protected/daily-operations");
     await expect(operationSelect).toHaveValue("daily-check");
     await page.goto("/protected/daily-operations?type=daily-check&check=PM");
     await expect(page.locator("form")).toBeVisible();
