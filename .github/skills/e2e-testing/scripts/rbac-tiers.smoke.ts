@@ -9,6 +9,8 @@ import {
   cleanupStep,
   dbQuery,
   expectSavedInPlace,
+  healthRow,
+  reviewRemainingHealthRows,
   fillDailyCheckRound,
   findGrahamStar,
   collectBrowserFailures,
@@ -298,15 +300,15 @@ for (const role of [
         page,
         `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
       );
-      await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
-      await page.getByRole("radiogroup", { name: /severity/i }).getByRole("radio", { name: "2", exact: true }).locator("..").click();
-      await page.getByLabel("Arm curling").check();
-      await page.getByRole("radiogroup", { name: /Percentage of arms curling/ })
-        .getByRole("radio", { name: "25%", exact: true }).locator("..").click();
-      await page.getByLabel("Flattening").check();
-      await page.getByLabel("Notes").fill(`${TAG} health obs`);
-      await page.getByRole("button", { name: "Save observation" }).click();
-      await expectSavedInPlace(page, "health-observation", "Health observation saved.");
+      const row = healthRow(page, starAnimalId);
+      await row.getByRole("radiogroup", { name: /severity/i }).getByRole("radio", { name: "2", exact: true }).locator("..").click();
+      await row.getByLabel("Arm curling", { exact: true }).check();
+      await row.getByLabel(/Arms curling/).selectOption("25");
+      await row.getByLabel("Flattening").check();
+      await row.getByLabel("Notes").fill(`${TAG} health obs`);
+      await reviewRemainingHealthRows(page, `${TAG} health obs`);
+      await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+      await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
       const rows = dbQuery(
         `select animal_id, severity, arm_curling_percent, to_json(issues) as issues
          from core.health_observations where notes = '${TAG} health obs'`,

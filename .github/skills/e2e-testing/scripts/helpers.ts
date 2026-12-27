@@ -171,11 +171,27 @@ export async function fillDailyCheckRound(
 }
 
 // Ordinary daily-operation forms stay on the same type after a save and confirm inline.
-export async function expectSavedInPlace(page: Page, type: string, message: string) {
+export async function expectSavedInPlace(page: Page, type: string, message: string | RegExp) {
   await expect(page.getByRole("status").filter({ hasText: message })).toHaveText(message);
   await expect(page).toHaveURL(
     new RegExp(`/protected/daily-operations\\?(.*&)?type=${type}(&|$)`),
   );
+}
+
+// One roster row of the health observation form, scoped by animal ID.
+export function healthRow(page: Page, animalId: number) {
+  return page.locator("li", { has: page.locator(`#health-observation-${animalId}-notes`) });
+}
+
+// Every animal in a system must be reviewed before saving. Tag the other rows' notes so
+// teardown deletes them, then mark them healthy.
+export async function reviewRemainingHealthRows(page: Page, tag: string) {
+  const notes = page.locator('input[id^="health-observation-"][id$="-notes"]');
+  for (const input of await notes.all()) {
+    if ((await input.inputValue()) === "") await input.fill(`${tag} roster`);
+  }
+  const markHealthy = page.getByRole("button", { name: "Mark remaining healthy" });
+  if (await markHealthy.isVisible()) await markHealthy.click();
 }
 
 export async function logSingleFeeding(

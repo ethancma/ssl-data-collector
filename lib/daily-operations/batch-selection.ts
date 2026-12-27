@@ -1,5 +1,13 @@
+import { TANK_POSITIONS } from "@/lib/systems/feeding-schedule";
+
 export type BatchScopeSystem = { id: number; name: string };
-export type BatchScopeTank = { id: number; name: string; systemId: number };
+export type BatchScopeTank = {
+  id: number;
+  name: string;
+  systemId: number;
+  shelfPosition?: string | null;
+  sizeLiters?: number | null;
+};
 export type BatchScopeAnimal = { id: number; name: string; tankId: number; detail?: string };
 
 // Shape returned by core.create_feeding_batch and core.create_star_treatment_batch.
@@ -42,6 +50,34 @@ export function eligibleAnimalsForScope(
     tanks.filter((tank) => tank.systemId === scope.systemId).map((tank) => tank.id),
   );
   return animals.filter((animal) => tankIds.has(animal.tankId));
+}
+
+const nameOrder = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
+const byNumber = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1);
+
+// Tank position (Lower, Upper, Left, Right, then none), then tub size (unknown last),
+// then tank, then animal name.
+export function sortRoster(animals: BatchScopeAnimal[], tanks: BatchScopeTank[]) {
+  const tankById = new Map(tanks.map((tank) => [tank.id, tank]));
+  const tankKey = (tankId: number) => {
+    const tank = tankById.get(tankId);
+    const position = TANK_POSITIONS.indexOf(tank?.shelfPosition as (typeof TANK_POSITIONS)[number]);
+    return {
+      position: position === -1 ? Infinity : position,
+      size: tank?.sizeLiters ?? Infinity,
+      name: tank?.name ?? "",
+    };
+  };
+  return [...animals].sort((a, b) => {
+    const left = tankKey(a.tankId);
+    const right = tankKey(b.tankId);
+    return byNumber(left.position, right.position)
+      || byNumber(left.size, right.size)
+      || nameOrder(left.name, right.name)
+      || a.tankId - b.tankId
+      || nameOrder(a.name, b.name)
+      || a.id - b.id;
+  });
 }
 
 export function isAnimalChecked(selection: BatchSelection, animalId: number) {
