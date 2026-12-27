@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(getSiteOrigin()),
   title: "SSL Data Collection",
   description: "Husbandry and water-quality logging for Sunflower Star Laboratory",
+  icons: { icon: "/favicon.ico" },
 };
 
 const geistSans = Geist({
