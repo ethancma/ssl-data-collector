@@ -130,7 +130,9 @@ production; it does not support deploying an arbitrary older commit or tag.
   keeps them on for both Workers rather than depending on a dashboard toggle that a
   deploy could overwrite. After a release, confirm logs appear under the Worker's
   **Observability** tab. Issues groups failed invocations, including Workers Free
-  `exceededCpu` (Error 1102) kills; set up its notification in the dashboard.
+  `exceededCpu` (Error 1102) kills. Notifications are account settings, not deploy
+  config: add one in the dashboard under **Notifications > Add > Workers Observability >
+  Issue Detected** (email), or via the alerting API with `notifications.write`.
   `redact_query_string` drops auth codes from logged URLs, but invocation logs still
   record request headers (including session cookies) and `/invite/<token>` paths, so
   treat log access as sensitive. Free-plan log volume and retention are limited; avoid

@@ -2,7 +2,6 @@
 
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
@@ -75,7 +74,6 @@ export function WaterQualityForm({
   targetLoadError?: string;
   defaultSystemId?: string;
 }) {
-  const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -160,7 +158,6 @@ export function WaterQualityForm({
     reset(freshValues());
     setSaved(true);
     existing.refresh();
-    router.refresh();
   };
 
   return (
