@@ -24,6 +24,13 @@
     "binding": "ASSETS",
     "html_handling": "none",
     "not_found_handling": "none",
-    "run_worker_first": ["/*", "!/_next/static/*"]
+    "run_worker_first": [
+      "/*",
+      "!/_next/static/*",
+      "!/ssl-logo.jpg",
+      "!/favicon.ico",
+      "!/apple-touch-icon.png",
+      "!/apple-touch-icon-precomposed.png"
+    ]
   }
 }

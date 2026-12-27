@@ -2,7 +2,6 @@
 
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -64,7 +63,6 @@ export function HealthObservationForm({
   tanks: BatchScopeTank[];
   animals: BatchScopeAnimal[];
 }) {
-  const router = useRouter();
   const { system, replaceScopeParams, rememberSystem } = useSystemScope({
     logType: "health-observation",
     systems,
@@ -153,7 +151,6 @@ export function HealthObservationForm({
     rememberSystem();
     setSaved(true);
     existing.refresh();
-    router.refresh();
   };
 
   return (
