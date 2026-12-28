@@ -8,8 +8,8 @@ import { CompactSelect, FILTER_BOX_CLASS, FilterToggle, Sheet } from "@/componen
 import { EmptyNote, PageHeader, Tile, focusClass } from "@/components/ui/app-layout";
 import { Button } from "@/components/ui/button";
 import {
-  DATASET_LABELS, DATA_SOURCES, HISTORY_DATASETS, SOURCE_LABELS, detailFields, formatHistoryTime,
-  type HistoryColumn, type HistoryDataSource, type HistoryDataset, type HistoryRow,
+  DATASET_LABELS, HISTORY_DATASETS, detailFields, formatHistoryTime,
+  type HistoryColumn, type HistoryDataset, type HistoryRow,
 } from "@/lib/history/datasets";
 import { MAINTENANCE_TASK_LABELS } from "@/lib/config/reference-data";
 import { datasetForTable, recordKey, type DeletedRecord } from "@/lib/history/deletion";
@@ -21,7 +21,7 @@ import { HistoryEditForm } from "./history-edit-form";
 import type { HistoryState } from "./use-history";
 
 const OUT_OF_RANGE_TEXT = "font-medium text-amber-600 dark:text-amber-400";
-const CARD_SKIPPED = new Set(["occurred_at", "data_source", "notes"]);
+const CARD_SKIPPED = new Set(["occurred_at", "notes"]);
 const rowKey = recordKey;
 const CHECKBOX_CLASS = "h-4 w-4 shrink-0 accent-foreground";
 
@@ -112,10 +112,6 @@ function SelectionBar({ h }: { h: HistoryState }) {
   </div>;
 }
 
-function SourceBadge({ source }: { source: HistoryDataSource }) {
-  return <span className="inline-flex whitespace-nowrap rounded-full bg-foreground/10 px-2.5 py-0.5 text-xs font-medium">{SOURCE_LABELS[source]}</span>;
-}
-
 type Choice<T extends string> = { value: T; label: string };
 
 // Own popup instead of the native one, so every browser opens it directly below the control.
@@ -197,7 +193,7 @@ function ExportButton({ h }: { h: HistoryState }) {
 
 export function FilterBar({ h }: { h: HistoryState }) {
   const { params, update } = h;
-  const secondaryCount = Number(params.recorder !== null) + Number(params.source !== null) + Number(params.outOfRange);
+  const secondaryCount = Number(params.recorder !== null) + Number(params.outOfRange);
   const [requestedMoreOpen, setRequestedMoreOpen] = useState<boolean | null>(null);
   const moreOpen = requestedMoreOpen ?? secondaryCount > 0;
   useEffect(() => {
@@ -213,7 +209,7 @@ export function FilterBar({ h }: { h: HistoryState }) {
       <CompactSelect label="System" value={params.system === null ? "all" : String(params.system)}
         onChange={(value) => update({ system: value === "all" ? null : value })}
         options={[{ value: "all", label: "All systems" }, ...h.systems.map((system) => ({ value: String(system.id), label: system.name }))]} />
-      <button type="button" aria-expanded={moreOpen} aria-controls="history-recorder-filter history-source-filter history-range-filter" onClick={() => setRequestedMoreOpen(!moreOpen)}
+      <button type="button" aria-expanded={moreOpen} aria-controls="history-recorder-filter history-range-filter" onClick={() => setRequestedMoreOpen(!moreOpen)}
         className={cn(FILTER_BOX_CLASS, "filter-grid__more items-center justify-center gap-2 px-3 font-medium", focusClass)}>
         <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0" />
         <span className="truncate">{moreFiltersLabel}</span>
@@ -231,11 +227,6 @@ export function FilterBar({ h }: { h: HistoryState }) {
         <CompactSelect label="Recorded by" value={params.recorder === null ? "all" : String(params.recorder)}
           onChange={(value) => update({ recorder: value === "all" ? null : value })}
           options={[{ value: "all", label: "Anyone" }, ...h.recorders.map((recorder) => ({ value: String(recorder.id), label: recorder.name }))]} />
-      </div>
-      <div id="history-source-filter" className="filter-grid__secondary">
-        <CompactSelect label="Data source" value={params.source ?? "all"}
-          onChange={(value) => update({ source: DATA_SOURCES.find((source) => source === value) ?? null })}
-          options={[{ value: "all", label: "Any source" }, ...DATA_SOURCES.map((value) => ({ value, label: SOURCE_LABELS[value] }))]} />
       </div>
       <div id="history-range-filter" className="filter-grid__secondary">
         <FilterToggle label="Out of range only" checked={params.outOfRange} onChange={(checked) => update({ oor: checked ? "1" : null })} />
@@ -278,9 +269,7 @@ function Pager({ h }: { h: HistoryState }) {
 function EntryCard({ row, h, columns }: { row: HistoryRow; h: HistoryState; columns: HistoryColumn[] }) {
   const shown = columns.filter((column) => !CARD_SKIPPED.has(column.key) && column.text(row));
   return <button type="button" onClick={() => h.setOpenKey(rowKey(row))} className={cn("block w-full space-y-2 rounded-2xl bg-background p-4 text-left", focusClass)}>
-    <span className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-sm font-medium">{formatHistoryTime(row.occurred_at)}</span><SourceBadge source={row.data_source} />
-    </span>
+    <span className="block text-sm font-medium">{formatHistoryTime(row.occurred_at)}</span>
     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
       {shown.map((column) => <div key={column.key} className="min-w-0">
         <dt className="text-muted-foreground">{column.label}</dt>
@@ -338,8 +327,7 @@ export function HistoryTable({ h }: { h: HistoryState }) {
                 return <td key={column.key} className={cn("px-3 py-2.5", column.numeric ? "text-right tabular-nums" : "text-left", column.key === "notes" ? "max-w-64 truncate" : "whitespace-nowrap", flagged && OUT_OF_RANGE_TEXT)}>
                   {column.key === "occurred_at"
                     ? <button type="button" onClick={(event) => { event.stopPropagation(); h.setOpenKey(rowKey(row)); }} className={cn("rounded-md text-left font-medium underline-offset-4 hover:underline", focusClass)}>{value}</button>
-                    : column.key === "data_source" ? <SourceBadge source={row.data_source} />
-                      : value || <span aria-label="No value" className="text-muted-foreground">—</span>}
+                    : value || <span aria-label="No value" className="text-muted-foreground">—</span>}
                   {flagged && <span className="sr-only"> (outside target)</span>}
                 </td>;
               })}

@@ -535,7 +535,7 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
 
     const row = dbQuery(`select
       id, animal_id, tank_id, catalog_id, treatment_type, amount, unit, concentration,
-      concentration_unit, notes, administered_at, recorded_by, data_source, entered_at
+      concentration_unit, notes, administered_at, recorded_by, entered_at
     from core.star_treatments
     where notes = ${sqlLiteral(notes)}`)[0];
     expect(row).toBeTruthy();
@@ -549,7 +549,6 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     expect(Number(row.concentration)).toBe(10);
     expect(row.concentration_unit).toBe("ppm");
     expect(Number(row.recorded_by)).toBe(technicianProfileId);
-    expect(row.data_source).toBe("live");
     expect(labDateTime(String(row.administered_at))).toEqual({
       date: today,
       time: PICKED_TIME,
@@ -651,7 +650,7 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
 
     const row = dbQuery(`select
       id, animal_id, tank_id, catalog_id, treatment_type, amount, unit, concentration,
-      concentration_unit, recorded_by, data_source, entered_at
+      concentration_unit, recorded_by, entered_at
     from core.star_treatments
     where notes = ${sqlLiteral(notes)}`)[0];
     customTreatmentId = Number(row.id);
@@ -664,7 +663,6 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     expect(row.concentration).toBeNull();
     expect(row.concentration_unit).toBeNull();
     expect(Number(row.recorded_by)).toBe(technicianProfileId);
-    expect(row.data_source).toBe("live");
     expect(Date.parse(String(row.entered_at))).not.toBeNaN();
   });
 
@@ -797,7 +795,7 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     await expect(page.getByRole("heading", { name: "Star treatment saved" })).toBeVisible();
 
     const volunteerTreatment = dbQuery(`select
-      id, animal_id, tank_id, administered_at, recorded_by, data_source, entered_at
+      id, animal_id, tank_id, administered_at, recorded_by, entered_at
       from core.star_treatments where notes = ${sqlLiteral(ownNotes)}`)[0];
     volunteerTreatmentId = Number(volunteerTreatment.id);
     expect(volunteerTreatmentId).toBeGreaterThan(0);
@@ -843,7 +841,7 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     expect(ownUpdateError).toBeNull();
 
     const row = dbQuery(`select
-      animal_id, tank_id, concentration, notes, administered_at, recorded_by, data_source, entered_at
+      animal_id, tank_id, concentration, notes, administered_at, recorded_by, entered_at
       from core.star_treatments where id = ${volunteerTreatmentId}`)[0];
     expect(Number(row.concentration)).toBe(12);
     expect(row.notes).toBe(correctedNotes);
@@ -851,7 +849,6 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
     expect(Number(row.tank_id)).toBe(Number(volunteerTreatment.tank_id));
     expect(row.administered_at).toBe(volunteerTreatment.administered_at);
     expect(Number(row.recorded_by)).toBe(volunteerProfileId);
-    expect(row.data_source).toBe(volunteerTreatment.data_source);
     expect(row.entered_at).toBe(volunteerTreatment.entered_at);
 
     const updateAudit = dbQuery(`select actor_profile_id,
@@ -912,7 +909,6 @@ test.describe("Star treatments: hosted schema, RPC, and lifecycle", () => {
       notes: directNotes,
       administered_at: new Date().toISOString(),
       recorded_by: adminProfileId,
-      data_source: "live",
     });
     expect(insertError).not.toBeNull();
     expect(

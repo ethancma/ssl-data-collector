@@ -71,6 +71,7 @@ test("arm curling percentage is cleared when Arm curling is not selected", () =>
 const batch = (rows: Record<string, unknown>[], overrides: Record<string, unknown> = {}) => ({
   date: "2026-11-19",
   time: "08:30",
+  observationPeriod: "AM",
   recorderInitials: "et",
   rows,
   ...overrides,
@@ -92,4 +93,16 @@ test("every animal needs a severity before the batch is valid", () => {
 
 test("an empty roster can't be saved", () => {
   assert.equal(healthObservationSchema.safeParse(batch([])).success, false);
+});
+
+test("the batch needs an AM or PM observation period", () => {
+  for (const observationPeriod of [undefined, "", "Noon"]) {
+    const result = healthObservationSchema.safeParse(batch([observation()], { observationPeriod }));
+    assert.equal(result.success, false, String(observationPeriod));
+    assert.deepEqual(result.error?.issues[0]?.path, ["observationPeriod"]);
+    assert.equal(result.error?.issues[0]?.message, "Choose AM or PM");
+  }
+  for (const observationPeriod of ["AM", "PM"]) {
+    assert.equal(healthObservationSchema.parse(batch([observation()], { observationPeriod })).observationPeriod, observationPeriod);
+  }
 });

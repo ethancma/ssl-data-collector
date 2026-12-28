@@ -9,7 +9,7 @@ const TODAY = "2026-10-14";
 test("defaults to the last 30 Pacific days, newest first, page 1", () => {
   const params = parseHistoryParams({}, TODAY);
   assert.deepEqual(params, {
-    dataset: "all", range: "30", from: "2026-09-15", to: TODAY, system: null, recorder: null, animal: null, source: null,
+    dataset: "all", range: "30", from: "2026-09-15", to: TODAY, system: null, recorder: null, animal: null,
     q: "", outOfRange: false, sort: "occurred_at", dir: "desc", page: 1,
   });
 });
@@ -31,17 +31,17 @@ test("custom ranges need two real dates, and reversed dates are swapped", () => 
 
 test("unknown values fall back to defaults and the first repeated value wins", () => {
   const params = parseHistoryParams(
-    { dataset: "bogus", range: "zzz", sort: "drop table", dir: "up", system: "abc", recorder: "-4", source: "x", page: "-3" },
+    { dataset: "bogus", range: "zzz", sort: "drop table", dir: "up", system: "abc", recorder: "-4", page: "-3" },
     TODAY,
   );
-  assert.deepEqual([params.dataset, params.range, params.sort, params.dir, params.system, params.recorder, params.source, params.page], ["all", "30", "occurred_at", "desc", null, null, null, 1]);
+  assert.deepEqual([params.dataset, params.range, params.sort, params.dir, params.system, params.recorder, params.page], ["all", "30", "occurred_at", "desc", null, null, 1]);
   const repeated = parseHistoryParams({ dataset: ["feeding", "maintenance"], system: ["3", "4"], dir: ["asc", "desc"] }, TODAY);
   assert.deepEqual([repeated.dataset, repeated.system, repeated.dir], ["feeding", 3, "asc"]);
 });
 
-test("filters accept known datasets, sources, ids and a trimmed search of limited length", () => {
-  const params = parseHistoryParams({ dataset: "water_quality", source: "paper_backfill", system: "3", recorder: "12", q: `  ${"a".repeat(150)}  `, page: "7" }, TODAY);
-  assert.deepEqual([params.dataset, params.source, params.system, params.recorder, params.q.length, params.page], ["water_quality", "paper_backfill", 3, 12, 100, 7]);
+test("filters accept known datasets, ids and a trimmed search of limited length", () => {
+  const params = parseHistoryParams({ dataset: "water_quality", system: "3", recorder: "12", q: `  ${"a".repeat(150)}  `, page: "7" }, TODAY);
+  assert.deepEqual([params.dataset, params.system, params.recorder, params.q.length, params.page], ["water_quality", 3, 12, 100, 7]);
 });
 
 test("the animal filter accepts only a positive id", () => {
@@ -60,7 +60,6 @@ test("sorting is limited to the dataset's sortable columns", () => {
   assert.equal(parseHistoryParams({ dataset: "water_quality", sort: "ammonia" }, TODAY).sort, "ammonia");
   assert.equal(parseHistoryParams({ dataset: "feeding", sort: "ammonia" }, TODAY).sort, "occurred_at");
   assert.equal(parseHistoryParams({ sort: "recorded_by_name" }, TODAY).sort, "recorded_by_name");
-  // Notes and data source are not sortable.
   assert.equal(parseHistoryParams({ dataset: "maintenance", sort: "notes" }, TODAY).sort, "occurred_at");
   assert.equal(parseHistoryParams({ sort: "data_source" }, TODAY).sort, "occurred_at");
 });
@@ -87,15 +86,15 @@ function recorder() {
   return { chain, calls };
 }
 
-test("filters become Pacific day bounds and exact matches", () => {
+test("filters become Pacific day bounds and exact matches, ignoring the retired source filter", () => {
   const { chain, calls } = recorder();
   const params = parseHistoryParams({ range: "custom", from: "2026-10-01", to: "2026-10-05", system: "3", recorder: "2", animal: "7", source: "import", q: "ph" }, TODAY);
   applyHistoryFilters(chain, params);
   assert.deepEqual(calls[0], ["gte", "occurred_at", "2026-10-01T07:00:00.000Z"]);
   assert.deepEqual(calls[1], ["lt", "occurred_at", "2026-10-06T07:00:00.000Z"]);
-  assert.deepEqual(calls.slice(2, 6), [["eq", "system_id", 3], ["eq", "recorded_by", 2], ["eq", "animal_id", 7], ["eq", "data_source", "import"]]);
-  assert.equal(calls[6][0], "or");
-  assert.match(String(calls[6][1]), /^notes\.ilike\."%ph%",system_name\.ilike\."%ph%",tank_name\./);
+  assert.deepEqual(calls.slice(2, 5), [["eq", "system_id", 3], ["eq", "recorded_by", 2], ["eq", "animal_id", 7]]);
+  assert.equal(calls[5][0], "or");
+  assert.match(String(calls[5][1]), /^notes\.ilike\."%ph%",system_name\.ilike\."%ph%",tank_name\./);
 });
 
 test("out of range keeps rows whose out_of_range array is not empty", () => {

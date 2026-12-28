@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   ARM_CURLING_PERCENTAGES,
+  CHECK_TYPES,
   CONSUMPTION_STATUSES,
   HEALTH_ISSUE_TYPES,
   MAINTENANCE_TASK_TYPES,
@@ -74,6 +75,7 @@ const schemas = {
     reason: notes,
   }),
   health_observation: z.object({
+    observation_period: z.enum([...CHECK_TYPES, ""]).optional(),
     severity: z.string().regex(/^[1-5]$/, "Enter a whole number from 1 to 5").transform(Number),
     issues: z.array(z.enum(HEALTH_ISSUE_TYPES)),
     spine_count: optionalPositiveInteger,
@@ -255,6 +257,9 @@ export function prepareHistoryCorrection(
     if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
     const hasArmCurling = parsed.data.issues.includes("arm_curling");
     const values: Record<string, CorrectionValue> = {};
+    if (parsed.data.observation_period !== undefined) {
+      setChanged(values, changedFields, current, "observation_period", "observation_period", parsed.data.observation_period || null);
+    }
     setChanged(values, changedFields, current, "severity", "severity", parsed.data.severity);
     setChanged(values, changedFields, current, "issues", "issues", parsed.data.issues);
     if (changedFields.has("issues") && !parsed.data.issues.includes("spine_drop")) {

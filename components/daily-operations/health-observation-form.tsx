@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   ARM_CURLING_PERCENTAGES,
+  CHECK_TYPES,
   HEALTH_ISSUE_LABELS,
   HEALTH_ISSUE_TYPES,
   SEVERITY_MAX,
@@ -107,6 +108,7 @@ export function HealthObservationForm({
   const freshValues = (): HealthObservationFormInput => ({
     date: getPacificDateString(),
     time: getPacificTimeString(),
+    observationPeriod: "AM",
     recorderInitials: "",
     rows: roster.map(blankRow),
   });
@@ -138,8 +140,9 @@ export function HealthObservationForm({
   const remainingCount = rows.length - reviewedCount;
   const canMarkHealthy = rows.some((row) => !row.severity && !row.issues?.length);
 
+  const observationPeriod = watch("observationPeriod");
   const existing = useExistingEntries("health_observation", watch("date"),
-    roster.length ? { animalIds: roster.map((animal) => animal.id) } : null);
+    roster.length ? { animalIds: roster.map((animal) => animal.id), observationPeriod } : null);
   const existingMatches = existing.rows;
   const recordedCount = new Set(existingMatches.map((row) => row.animal_id)).size;
 
@@ -171,6 +174,7 @@ export function HealthObservationForm({
       .from("health_observations")
       .insert(values.rows.map((row) => ({
         observed_at: instant.iso,
+        observation_period: values.observationPeriod,
         animal_id: row.animalId,
         tank_id: row.tankId,
         severity: row.severity,
@@ -224,6 +228,30 @@ export function HealthObservationForm({
             />
           </div>
 
+          <div className="grid gap-2">
+            <Label id="health-observation-period-label">Observation period</Label>
+            <div
+              role="group"
+              aria-labelledby="health-observation-period-label"
+              aria-describedby={errors.observationPeriod ? "health-observation-period-error" : undefined}
+              className="flex gap-2 sm:max-w-xs"
+            >
+              {CHECK_TYPES.map((period) => (
+                <Button
+                  key={period}
+                  type="button"
+                  variant={observationPeriod === period ? "default" : "outline"}
+                  aria-pressed={observationPeriod === period}
+                  className="flex-1"
+                  onClick={() => setValue("observationPeriod", period, { shouldValidate: true })}
+                >
+                  {period}
+                </Button>
+              ))}
+            </div>
+            <FieldError id="health-observation-period-error" message={errors.observationPeriod?.message} />
+          </div>
+
           {rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">Select a system to list its animals.</p>
           ) : (
@@ -253,7 +281,7 @@ export function HealthObservationForm({
                 matches={existingMatches}
                 failed={existing.failed}
                 date={existing.date}
-                subject={`${recordedCount} of ${rows.length} animals in this system`}
+                subject={`${recordedCount} of ${rows.length} animals in this system (${observationPeriod})`}
               />
 
               <div className="health-roster rounded-md border">

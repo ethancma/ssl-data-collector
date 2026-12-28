@@ -1,6 +1,6 @@
 import { addPacificCalendarDays } from "@/lib/pacific-date-time";
 
-import { DATA_SOURCES, HISTORY_DATASETS, columnsFor, type HistoryDataSource, type HistoryDataset } from "./datasets";
+import { HISTORY_DATASETS, columnsFor, type HistoryDataset } from "./datasets";
 
 export const HISTORY_PAGE_SIZE = 50;
 const MAX_PAGE = 10_000;
@@ -26,7 +26,6 @@ export type HistoryParams = {
   system: number | null;
   recorder: number | null;
   animal: number | null;
-  source: HistoryDataSource | null;
   q: string;
   outOfRange: boolean;
   sort: string;
@@ -79,7 +78,6 @@ export function parseHistoryParams(raw: RawSearchParams, today: string): History
   const sort = columnsFor(dataset).some((column) => column.sortable && column.key === requestedSort)
     ? (requestedSort as string)
     : DEFAULT_SORT;
-  const requestedSource = first(raw.source);
   const page = Number(first(raw.page));
 
   return {
@@ -90,7 +88,6 @@ export function parseHistoryParams(raw: RawSearchParams, today: string): History
     system: positiveInt(first(raw.system)),
     recorder: positiveInt(first(raw.recorder)),
     animal: positiveInt(first(raw.animal)),
-    source: DATA_SOURCES.find((candidate) => candidate === requestedSource) ?? null,
     q: (first(raw.q) ?? "").trim().slice(0, MAX_SEARCH_LENGTH),
     outOfRange,
     sort,

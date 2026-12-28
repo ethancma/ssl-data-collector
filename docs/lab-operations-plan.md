@@ -119,13 +119,13 @@ platform:
 1. **Google Sheets** (existing digital logs, likely water quality + feeding) —
    export to CSV, build a one-time column-mapping import tool (admin-only) that maps
    sheet columns to the matching table (`water_quality_readings`, `feeding_logs`,
-   etc.) and tags every imported row `data_source = import`. Avoids
+   etc.). Avoids
    re-typing years of digital data by hand.
 2. **Paper logs** (feeding, water quality, and likely AM/PM checks/maintenance) —
    these must be manually re-keyed by staff. Rather than the same one-record-at-a-time
    form used for live daily entry, provide a grid/spreadsheet-style backfill mode that
    lets someone enter a whole paper sheet (multiple past dates x parameters) in one
-   sitting, tagged `data_source = paper_backfill`. Optionally allow attaching a photo
+   sitting. Optionally allow attaching a photo
    of the original paper sheet for provenance/audit.
 
 Both paths keep event time (when the test/feeding actually happened) separate from
@@ -165,7 +165,7 @@ events marked directly on the same timeline (e.g., markers at each observation's
 `observed_at`, colored/shaped by issue type or severity). The goal is to visually spot
 whether chemistry drift precedes SSWD symptom onset or other health issues, per
 system. Imported/backfilled data is not visually distinguished from live data on these
-charts by default — all `data_source` values are shown together on the same view.
+charts; all rows are shown together on the same view.
 
 Export needs are simple for now: plain CSV is sufficient for external stats
 (R/Python/Excel); no standardized format (e.g., Darwin Core) is required by a partner

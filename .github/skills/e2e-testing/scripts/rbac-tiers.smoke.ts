@@ -201,11 +201,10 @@ test.describe("volunteer can create ordinary operational logs", () => {
     await page.getByRole("button", { name: /^Save \d+ checks?$/ }).click();
     await expectSavedInPlace(page, "daily-check", "Daily check saved.");
 
-    const row = dbQuery(`select recorded_by, data_source, entered_at
+    const row = dbQuery(`select recorded_by, entered_at
       from core.daily_checks
       where notes = ${sqlLiteral(`${TAG} AM check`)} and system_id = ${grahamSystemId}`)[0];
     expect(Number(row?.recorded_by)).toBe(volunteerProfileId);
-    expect(row?.data_source).toBe("live");
     expect(Date.parse(String(row?.entered_at))).not.toBeNaN();
   });
 
@@ -337,16 +336,14 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
         notes: `${TAG} volunteer owned`,
         recorded_by: adminProfileId,
         entered_at: "2000-01-01T00:00:00.000Z",
-        data_source: "paper_backfill",
       })
-      .select("id, recorded_by, entered_at, data_source")
+      .select("id, recorded_by, entered_at")
       .single();
 
     expect(error).toBeNull();
     volunteerRowId = Number(data?.id);
     expect(volunteerRowId).toBeGreaterThan(0);
     expect(Number(data?.recorded_by)).toBe(volunteerProfileId);
-    expect(data?.data_source).toBe("live");
     const enteredAt = Date.parse(String(data?.entered_at));
     expect(enteredAt).toBeGreaterThanOrEqual(submittedAfter - 5_000);
     expect(enteredAt).toBeLessThanOrEqual(Date.now() + 5_000);
@@ -409,18 +406,17 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
     ).toHaveLength(1);
   });
 
-  test("Volunteer ownership has no time or data_source restriction", async () => {
+  test("Volunteer ownership has no time restriction", async () => {
     const historicalRowId = Number(
       dbQuery(`insert into core.daily_checks
-        (system_id, check_type, water_running, notes, recorded_by, entered_at, data_source)
+        (system_id, check_type, water_running, notes, recorded_by, entered_at)
         values (
           ${grahamSystemId},
           'AM',
           true,
           ${sqlLiteral(`${TAG} historical volunteer owned`)},
           ${volunteerProfileId},
-          now() - interval '2 years',
-          'paper_backfill'
+          now() - interval '2 years'
         )
         returning id`)[0]?.id,
     );
@@ -435,7 +431,7 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
         .from("daily_checks")
         .update({ notes: `${TAG} historical volunteer updated` })
         .eq("id", historicalRowId)
-        .select("id, notes, recorded_by, entered_at, data_source")
+        .select("id, notes, recorded_by, entered_at")
         .single();
 
       expect(error).toBeNull();
@@ -443,7 +439,6 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
         id: historicalRowId,
         notes: `${TAG} historical volunteer updated`,
         recorded_by: volunteerProfileId,
-        data_source: "paper_backfill",
       });
       expect(Date.parse(String(data?.entered_at))).toBeLessThan(
         Date.now() - 365 * 24 * 60 * 60 * 1_000,
@@ -455,7 +450,7 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
     }
   });
 
-  test("recorded_by, entered_at, and data_source are immutable", async () => {
+  test("recorded_by and entered_at are immutable", async () => {
     const volunteerClient = await signInRoleClient(
       VOLUNTEER_EMAIL,
       VOLUNTEER_PASSWORD,
@@ -463,7 +458,6 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
     const forbiddenPatches = [
       { recorded_by: adminProfileId },
       { entered_at: "2000-01-01T00:00:00.000Z" },
-      { data_source: "paper_backfill" },
     ];
 
     for (const patch of forbiddenPatches) {
@@ -476,10 +470,9 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
       expect(error).not.toBeNull();
     }
 
-    const row = dbQuery(`select recorded_by, data_source, entered_at
+    const row = dbQuery(`select recorded_by, entered_at
       from core.daily_checks where id = ${volunteerRowId}`)[0];
     expect(Number(row?.recorded_by)).toBe(volunteerProfileId);
-    expect(row?.data_source).toBe("live");
     expect(String(row?.entered_at)).not.toBe("2000-01-01T00:00:00+00:00");
   });
 

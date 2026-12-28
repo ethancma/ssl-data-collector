@@ -202,6 +202,29 @@ test("unrelated health corrections preserve legacy Arm curling records without p
   }
 });
 
+test("health corrections set an observation period on older rows and reject other values", () => {
+  const result = prepareHistoryCorrection(
+    "health_observation",
+    { observation_period: "PM", severity: "2", issues: [], spine_count: "", arm_curling_percent: "", notes: "" },
+    new Set(["observation_period"]),
+    { observation_period: null, severity: 2, issues: [], spine_count: null, arm_curling_percent: null, notes: null },
+    "2026-12-02T18:00:00.000Z",
+  );
+  assert.equal(result.ok, true);
+  if (result.ok && result.correction.kind === "table") {
+    assert.deepEqual(result.correction.values, { observation_period: "PM" });
+  }
+
+  const invalid = prepareHistoryCorrection(
+    "health_observation",
+    { observation_period: "Noon", severity: "2", issues: [], spine_count: "", arm_curling_percent: "", notes: "" },
+    new Set(["observation_period"]),
+    { observation_period: "AM", severity: 2, issues: [], spine_count: null, arm_curling_percent: null, notes: null },
+    "2026-12-02T18:00:00.000Z",
+  );
+  assert.equal(invalid.ok, false);
+});
+
 test("health corrections can clear a recorded Arm curling percentage", () => {
   const result = prepareHistoryCorrection(
     "health_observation",

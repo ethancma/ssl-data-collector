@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   ARM_CURLING_PERCENTAGES,
+  CHECK_TYPES,
   HEALTH_ISSUE_TYPES,
   SEVERITY_MAX,
   SEVERITY_MIN,
@@ -63,6 +64,7 @@ export const healthObservationRowSchema = z.object({
 export const healthObservationSchema = z.object({
   date: dateField,
   time: timeField,
+  observationPeriod: z.enum(CHECK_TYPES, { error: "Choose AM or PM" }),
   recorderInitials: recorderInitialsField,
   rows: z.array(healthObservationRowSchema).min(1, "Select a system with animals"),
 });

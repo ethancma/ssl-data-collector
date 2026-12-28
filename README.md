@@ -22,6 +22,7 @@ sea star health/SSWD symptom onset over time, plus clean exports for research.
 - History filters, CSV exports, and single-record corrections: Admins/Technicians can
   correct any record, Volunteers their own, and Viewers remain read-only. Event date/time
   is correctable; location, animal, and provenance (including entry time) stay unchanged.
+  History and its CSV exports no longer show the import provenance (`Source`) field.
 - Admins/Technicians can delete one or more History records (with Undo) and restore them
   from "Recently deleted"; restores keep the original recorder and entry time.
   Exact restores retain historical snapshots even if quick picks were retired or renamed
