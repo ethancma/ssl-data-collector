@@ -503,8 +503,4 @@ test.describe("Batch RPC behavior", () => {
       expect(deletion.error ? [] : deletion.data).toHaveLength(0);
     }
   });
-
-  test("native role mismatch cannot be safely minted by the shared test helper", async () => {
-    test.skip(true, "helpers.ts only signs in the seeded role-matched accounts; a mismatched JWT/profile role would require changing a pre-existing profile or provisioning a disposable Auth account.");
-  });
 });

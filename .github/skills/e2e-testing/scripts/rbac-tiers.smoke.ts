@@ -129,9 +129,10 @@ test.afterAll(async () => {
   });
 });
 
+// Technician coverage of every form, with DB assertions, lives in
+// daily-logging-forms.smoke.ts, which signs in as Technician; this pass covers Admin.
 for (const role of [
   { label: "admin", email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
-  { label: "technician", email: TECH_EMAIL, password: TECH_PASSWORD },
 ] as const) {
   test.describe(`${role.label} can create logs in every form (operational log RBAC tiers)`, () => {
     test.describe.configure({ mode: "serial" });

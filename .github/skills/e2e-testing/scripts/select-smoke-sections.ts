@@ -186,6 +186,11 @@ const rules: SelectionRule[] = [
     sections: "full",
   },
   {
+    description: "global styles (layout, viewport, and every daily form)",
+    matches: (file) => file === "app/globals.css",
+    sections: ["daily-operations", "sidebar-shell", "batch-logging", "systems-trends"],
+  },
+  {
     description: "shared application or runtime configuration",
     matches: (file) =>
       /^components\/ui\//.test(file) ||
@@ -193,7 +198,7 @@ const rules: SelectionRule[] = [
       /^(components\.json|package(-lock)?\.json|next\.config\.ts|postcss\.config\.mjs|proxy\.ts|tailwind\.config\.ts|vite\.config\.[cm]?[jt]s|wrangler\.(jsonc?|toml))$/.test(
         file,
       ) ||
-      /^app\/(globals\.css|layout\.tsx|page\.tsx)$/.test(file),
+      /^app\/(layout\.tsx|page\.tsx)$/.test(file),
     sections: "full",
   },
 ];
@@ -247,6 +252,22 @@ export function selectSmokeSections(
   };
 }
 
+// CI runs the feature selection on the Worker (the deployed runtime). The standard
+// Next.js runtime gets this smoke unless the change escalated to the full suite.
+const RUNTIME_SMOKE_SECTION_IDS: readonly SmokeSectionId[] = ["auth-admin", "sidebar-shell"];
+
+export function runtimeSmokeSelection(selection: SmokeSelection): SmokeSelection {
+  if (selection.escalatedToFullSuite || selection.sections.length === 0) return selection;
+  return {
+    ...selection,
+    sections: SMOKE_SECTIONS.filter(({ id }) => RUNTIME_SMOKE_SECTION_IDS.includes(id)),
+    reasons: new Map(RUNTIME_SMOKE_SECTION_IDS.map((id) => [
+      id,
+      ["runtime smoke: feature sections run on the Worker runtime"],
+    ])),
+  };
+}
+
 export function gitChangedFiles(
   { base, workingTree, cwd = process.cwd() }: { base?: string; workingTree: boolean; cwd?: string },
 ): string[] {
@@ -270,18 +291,23 @@ interface CliOptions {
   files: string[];
   full: boolean;
   run: boolean;
+  runtimeSmoke: boolean;
   base?: string;
   workingTree: boolean;
 }
 
 function parseArgs(args: readonly string[]): CliOptions {
-  const options: CliOptions = { files: [], full: false, run: false, workingTree: false };
+  const options: CliOptions = {
+    files: [], full: false, run: false, runtimeSmoke: false, workingTree: false,
+  };
   let sourceCount = 0;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--run") {
       options.run = true;
+    } else if (argument === "--runtime-smoke") {
+      options.runtimeSmoke = true;
     } else if (argument === "--full") {
       options.full = true;
       sourceCount += 1;
@@ -342,7 +368,7 @@ function main(): void {
     if (options.base || options.workingTree) {
       console.log(`Source: ${[options.base && `committed branch diff against ${options.base}`, options.workingTree && "staged, unstaged, and untracked files"].filter(Boolean).join(" + ")}`);
     }
-    const selection = options.full
+    const fullSelection = options.full
       ? {
           files: [],
           sections: [...SMOKE_SECTIONS],
@@ -352,6 +378,7 @@ function main(): void {
           escalatedToFullSuite: true,
         }
       : selectSmokeSections(options.files);
+    const selection = options.runtimeSmoke ? runtimeSmokeSelection(fullSelection) : fullSelection;
 
     printSelection(selection, options.full, options.run);
     if (!options.run || selection.sections.length === 0) return;

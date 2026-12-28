@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   gitChangedFiles,
+  runtimeSmokeSelection,
   selectSmokeSections,
   SMOKE_SECTIONS,
 } from "@/.github/skills/e2e-testing/scripts/select-smoke-sections";
@@ -182,6 +183,26 @@ test("escalates shared runtime files to the full suite", () => {
       file,
     );
   }
+});
+
+test("routes global styles to layout and form sections instead of the full suite", () => {
+  const selection = selectSmokeSections(["app/globals.css"]);
+  assert.equal(selection.escalatedToFullSuite, false);
+  assert.deepEqual(
+    selection.sections.map(({ id }) => id),
+    ["daily-operations", "sidebar-shell", "batch-logging", "systems-trends"],
+  );
+  assert.equal(selectSmokeSections(["app/layout.tsx"]).escalatedToFullSuite, true);
+});
+
+test("runtime smoke replaces a narrow selection but never an escalated or empty one", () => {
+  const narrow = runtimeSmokeSelection(selectSmokeSections(["lib/history/csv.ts"]));
+  assert.deepEqual(narrow.sections.map(({ id }) => id), ["auth-admin", "sidebar-shell"]);
+
+  const escalated = runtimeSmokeSelection(selectSmokeSections(["proxy.ts"]));
+  assert.equal(escalated.sections.length, SMOKE_SECTIONS.length);
+
+  assert.deepEqual(runtimeSmokeSelection(selectSmokeSections(["README.md"])).sections, []);
 });
 
 test("escalates migrations so role and RLS coverage cannot be omitted", () => {

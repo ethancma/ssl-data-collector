@@ -41,10 +41,10 @@ flowchart TD
     PR --> CI["PR CI: checks, both builds,<br/>selected browser tests on local Supabase"]
     CI -->|"Human merges ready changes"|     Main["main: merged release candidates"]
     Main --> MainCI["main CI: full browser suites<br/>No site deployment"]
-    MainCI -->|"Manual staging release: full CI and approval"| Stage["Cloudflare staging Worker"]
+    MainCI -->|"Manual staging release: passing main CI and approval"| Stage["Cloudflare staging Worker"]
     Stage <--> DevDB["Dev Supabase<br/>Test accounts and data"]
     Stage --> Accept["Human accepts and records tested commit"]
-    Accept -->|"Manual production release: staging gate on same commit,<br/>full CI and approval"| Prod["Cloudflare production Worker"]
+    Accept -->|"Manual production release: staging gate on same commit,<br/>passing main CI and approval"| Prod["Cloudflare production Worker"]
     Users["Lab users"] --> Prod
     Prod <--> ProdDB["Production Supabase<br/>Real accounts and lab data"]
     Users <-->|"Browser Auth and data requests under RLS"| ProdDB
@@ -60,15 +60,15 @@ flowchart TD
 | --- | --- | --- |
 | Commit locally | Nothing on GitHub | None |
 | Push a feature branch without a PR | The standard CI workflow does not run | None |
-| Open or update a PR | Typecheck, lint, unit tests, dead-code checks, both builds, secret scan, Worker dry run, selected E2E on local Supabase; `verify`, `e2e (next)`, and `e2e (worker)` must pass to merge | None; no hosted PR previews |
+| Open or update a PR | Typecheck, lint, unit tests, dead-code checks, both builds, secret scan, Worker dry run; selected E2E on the Worker runtime and an auth/navigation smoke on Next.js (both full when the change escalates), on local Supabase; `verify`, `e2e (next)`, and `e2e (worker)` must pass to merge | None; no hosted PR previews |
 | Merge or push to `main` | Same checks with full E2E on both runtimes | None |
-| Run **Release Worker**, target `staging` | Full CI, then staging environment approval | Staging Worker only, connected to Dev Supabase |
-| Run **Release Worker**, target `production` | Staging gate (`staging_accepted` ticked, and staging runs this commit successfully), full CI, then production environment approval | Production Worker only, connected to production Supabase |
+| Run **Release Worker**, target `staging` | Requires a successful `main` CI run of this exact commit, then staging environment approval | Staging Worker only, connected to Dev Supabase |
+| Run **Release Worker**, target `production` | Staging gate (`staging_accepted` ticked, and staging runs this commit successfully), successful `main` CI of this commit, then production environment approval | Production Worker only, connected to production Supabase |
 
 The trigger definitions live in [ci.yml](../.github/workflows/ci.yml) and
 [release.yml](../.github/workflows/release.yml).
-The `verify` job and both E2E jobs run in parallel. All three still gate merges and
-releases. The E2E jobs install only the Chromium headless shell used by Playwright.
+The `verify` job and both E2E jobs run in parallel. All three gate merges; releases
+require them to have passed on `main` for the released commit. The E2E jobs install only the Chromium headless shell used by Playwright.
 CI never uses the hosted databases for its browser suites. Public build configuration
 and runtime secrets are environment-specific, so each release rebuilds the same source
 commit for its target; it does not copy staging data, users, or secrets to production.
@@ -183,7 +183,8 @@ and `E2E_DB_URL` must agree on the intended app and database. Preserve designate
 local account password overrides and set `E2E_RESET_DB=1` only for the local stack.
 The smoke selector escalates Vite/Wrangler configuration to the full suite.
 CI performs both builds, a server-secret sentinel scan, an offline dry run, and
-selected browser coverage on both runtimes (full coverage on main/manual release).
+browser coverage on both runtimes: on PRs, the selection on the Worker and a runtime
+smoke on Next.js (both full when the selector escalates); full coverage on main.
 Its Worker browser job builds with a fake server secret and runs with the real
 local secret, so Auth Admin tests also check that the binding is runtime-only.
 
@@ -255,10 +256,11 @@ After a human merge:
    is the same `main` commit; if `main` changed, deploy and accept staging again first.
    Review the recorded staging evidence before approving the production deployment.
 
-The workflow checks the selected commit using the reusable CI workflow (both full
-browser suites), waits for environment approval, then confirms the commit is still
-current `main`. A stale run fails; dispatch again instead of silently building a
-different commit.
+The workflow requires a successful `main` CI run of the selected commit (both full
+browser suites) instead of re-running CI, waits for environment approval, then confirms
+the commit is still current `main`. If that CI run is still in progress or failed, wait
+for or re-run it before dispatching. A stale run fails; dispatch again instead of
+silently building a different commit.
 
 Each release builds again from the same source commit with that environment's public
 URL/key and canonical origin; staging and production are separate, configuration-specific
