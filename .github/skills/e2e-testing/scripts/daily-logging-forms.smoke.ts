@@ -246,7 +246,13 @@ test.describe("e2e smoke", () => {
     });
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("requestfailed", (request) => {
-      if (!isAbortedRscPrefetch(request)) failedRequests.push(request.url());
+      // Forms abort their existing-entries lookup on unmount, so switching tabs cancels it.
+      const abortedEntryLookup =
+        request.failure()?.errorText === "net::ERR_ABORTED" &&
+        new URL(request.url()).pathname.startsWith("/rest/v1/v_history_");
+      if (!isAbortedRscPrefetch(request) && !abortedEntryLookup) {
+        failedRequests.push(request.url());
+      }
     });
     page.on("response", (response) => {
       if (response.status() >= 400) {
@@ -256,7 +262,6 @@ test.describe("e2e smoke", () => {
 
     await login(page);
     const operationSelect = page.getByRole("combobox", { name: "Operation" });
-    // Let the AM check's entry lookup finish; navigating mid-request aborts it.
     await gotoHydrated(page, "/protected/daily-operations");
     await expect(operationSelect).toHaveValue("daily-check");
     await page.goto("/protected/daily-operations?type=daily-check&check=PM");
