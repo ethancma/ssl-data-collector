@@ -45,6 +45,11 @@ test("keeps shared Pacific time and the Star catalog files off the full suite", 
     "daily-operations",
     "batch-logging",
   ]);
+  assert.deepEqual(selectedIds(["app/protected/daily-operations/page.tsx"]), [
+    "daily-operations",
+    "operational-rbac",
+    "batch-logging",
+  ]);
 });
 
 test("selects daily operations and star treatments for quick-pick management", () => {

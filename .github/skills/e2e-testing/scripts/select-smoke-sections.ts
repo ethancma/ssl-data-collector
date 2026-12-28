@@ -120,6 +120,11 @@ const rules: SelectionRule[] = [
     sections: ["batch-logging"],
   },
   {
+    description: "Daily Operations role gate (Viewer denial lives in the RBAC section)",
+    matches: (file) => file === "app/protected/daily-operations/page.tsx",
+    sections: ["operational-rbac"],
+  },
+  {
     description: "role-gated quick-pick catalog management",
     matches: (file) =>
       /^app\/protected\/settings\/quick-picks(\/|$)/.test(file),
