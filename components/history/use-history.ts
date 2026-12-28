@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { buildCsv } from "@/lib/history/csv";
-import { DATASET_TABLES, DATASET_VIEWS, SOURCE_LABELS, columnsFor, type HistoryRow } from "@/lib/history/datasets";
+import { DATASET_TABLES, DATASET_VIEWS, columnsFor, type HistoryRow } from "@/lib/history/datasets";
 import { deletedMessage, groupByTable, recordKey, restoreHistoryRecords, type HistoryRecordRef } from "@/lib/history/deletion";
 import { DEFAULT_SORT, HISTORY_PAGE_SIZE, type HistoryParams } from "@/lib/history/params";
 import { applyHistoryFilters, applyHistoryOrder } from "@/lib/history/query";
@@ -29,7 +29,7 @@ export type HistoryData = {
 // PostgREST returns at most this many rows per request (max_rows in supabase/config.toml).
 const EXPORT_CHUNK = 1000;
 
-const URL_DEFAULTS: Record<string, string> = { dataset: "all", range: "30", system: "all", recorder: "all", source: "all", sort: DEFAULT_SORT, dir: "desc" };
+const URL_DEFAULTS: Record<string, string> = { dataset: "all", range: "30", system: "all", recorder: "all", sort: DEFAULT_SORT, dir: "desc" };
 
 export type HistoryStatus = { message: string; tone: "success" | "error"; undo: HistoryRecordRef[] | null };
 
@@ -74,6 +74,7 @@ export function useHistory(data: HistoryData) {
     setStatus(null);
     setSelected(new Set());
     const next = new URLSearchParams(searchParams.toString());
+    next.delete("source"); // Retired History filter; old bookmarks may still include it.
     for (const [key, value] of Object.entries(patch)) {
       if (value === null || value === "" || URL_DEFAULTS[key] === value) next.delete(key);
       else next.set(key, value);
@@ -83,7 +84,7 @@ export function useHistory(data: HistoryData) {
   }
 
   function clearAll() {
-    update({ system: null, recorder: null, animal: null, source: null, q: null, oor: null });
+    update({ system: null, recorder: null, animal: null, q: null, oor: null });
   }
 
   function markCorrectionSaved(key: string) {
@@ -149,7 +150,6 @@ export function useHistory(data: HistoryData) {
     params.system !== null && { id: "system", label: data.systems.find((system) => system.id === params.system)?.name ?? "System", clear: () => update({ system: null }) },
     params.recorder !== null && { id: "recorder", label: data.recorders.find((recorder) => recorder.id === params.recorder)?.name ?? "Recorder", clear: () => update({ recorder: null }) },
     params.animal !== null && { id: "animal", label: data.rows.find((row) => row.animal_id === params.animal)?.animal_name ?? "Selected animal", clear: () => update({ animal: null }) },
-    params.source !== null && { id: "source", label: SOURCE_LABELS[params.source], clear: () => update({ source: null }) },
     params.q && { id: "q", label: `“${params.q}”`, clear: () => update({ q: null }) },
     params.outOfRange && { id: "oor", label: "Out of range only", clear: () => update({ oor: null }) },
   ].filter((chip): chip is { id: string; label: string; clear: () => void } => Boolean(chip));

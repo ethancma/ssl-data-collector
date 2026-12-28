@@ -134,7 +134,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  /* Four columns fit search in one cell, so History's eight boxes fill two even rows. */
+  /* Keep the primary History filters and search on the first row. */
   .filter-grid__search {
     grid-column: auto;
   }

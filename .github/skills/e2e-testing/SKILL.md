@@ -161,14 +161,13 @@ or cleanup is active before manually removing the exact lock directory named in 
    - Water quality reading (configured `WATER_QUALITY_PARAMS`) → confirm `water_quality_readings` row, with
      `ph_source` set correctly (`apex_probe` vs `manual`).
    - Chemical addition → confirm `chemical_additions` row.
-   - Health observation → confirm the numeric score and `health_observations` row; verify
+   - Health observation → confirm the numeric score, the chosen AM/PM `observation_period`,
+     and the `health_observations` row; verify
      ISeaU patient inclusion/current status against the agreed threshold and time window.
      Test attachments only if photo upload is enabled in the release under test.
    - Maintenance log → confirm the `maintenance_logs` row. Do not assume recurring-task
      tables or due-date recomputation exist; check the implemented schema first.
-   - Historical import / paper backfill → confirm rows are tagged with the right
-     `data_source` (`import` / `paper_backfill`) and correct `entered_at` vs.
-     event-time split.
+   - Backdated entries → confirm the correct `entered_at` vs. event-time split.
 4. **Check the "Today" dashboard** reflects what you just logged (done/outstanding badges
    update for the right system).
 5. **Click every tab touched by the change** while the dev server keeps running in the

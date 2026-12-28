@@ -183,6 +183,11 @@ export function healthRow(page: Page, animalId: number) {
   return page.locator("li", { has: page.locator(`#health-observation-${animalId}-notes`) });
 }
 
+// Each health observation batch belongs to the AM or PM round.
+export async function chooseObservationPeriod(page: Page, period: "AM" | "PM") {
+  await page.getByRole("group", { name: "Observation period" }).getByRole("button", { name: period, exact: true }).click();
+}
+
 // Every animal in a system must be reviewed before saving. Tag the other rows' notes so
 // teardown deletes them, then mark them healthy.
 export async function reviewRemainingHealthRows(page: Page, tag: string) {

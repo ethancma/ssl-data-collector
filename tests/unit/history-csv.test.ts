@@ -17,7 +17,6 @@ const row = (overrides: Partial<HistoryRow> = {}): HistoryRow => ({
   animal_name: "SSL25",
   recorded_by: 2,
   recorded_by_name: "Test Technician",
-  data_source: "live",
   entered_at: "2026-10-12T17:05:00Z",
   notes: null,
   ...overrides,
@@ -42,14 +41,14 @@ test("the CSV starts with a BOM and uses CRLF line breaks", () => {
   assert.equal(csv.charCodeAt(0), 0xfeff);
   const lines = csv.slice(1).split("\r\n");
   assert.equal(lines.length, 2);
-  assert.equal(lines[0], '"Time","System","Task","Recorded by","Initials","Source","Notes"');
-  assert.match(lines[1], /^"Oct 12, 2026, 10:00 AM","Graham","Sump flush","Test Technician","CdJ","Live",""$/);
+  assert.equal(lines[0], '"Time","System","Task","Recorded by","Initials","Notes"');
+  assert.match(lines[1], /^"Oct 12, 2026, 10:00 AM","Graham","Sump flush","Test Technician","CdJ",""$/);
 });
 
 test("arrays are joined with semicolons using the issue labels", () => {
   const csv = buildCsv(DATASET_COLUMNS.health_observation, [row({ issues: ["lesion", "arm_drop"], severity: 4, has_photo: true, notes: "=oops" })]);
   const [, line] = csv.slice(1).split("\r\n");
-  assert.match(line, /"4","Lesion; Arm drop","","","Yes","Test Technician","","Live","'=oops"$/);
+  assert.match(line, /"4","Lesion; Arm drop","","","Yes","Test Technician","","'=oops"$/);
 });
 
 test("health rows export Balding and the spines found count", () => {
@@ -88,8 +87,8 @@ test("health rows export the arm-curling percentage", () => {
 test("missing recorder names read Unknown and empty cells stay empty", () => {
   const csv = buildCsv(columnsFor("all"), [row({ recorded_by_name: null, tank_name: null, animal_name: null })]);
   const [header, line] = csv.slice(1).split("\r\n");
-  assert.equal(header, '"Time","Dataset","System","Tank","Animal","Recorded by","Initials","Source"');
-  assert.match(line, /"Graham","","","Unknown","","Live"$/);
+  assert.equal(header, '"Time","Dataset","System","Tank","Animal","Recorded by","Initials"');
+  assert.match(line, /"Graham","","","Unknown",""$/);
 });
 
 test("water quality exports one column per parameter and an empty header-only file has no rows", () => {
