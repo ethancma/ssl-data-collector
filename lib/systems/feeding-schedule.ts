@@ -1,6 +1,6 @@
 import { addPacificCalendarDays, pacificDateKey } from "@/lib/pacific-date-time";
 
-export const WEEKDAY_LABELS = ["M", "Tu", "W", "Th", "F", "Sa", "Su"] as const;
+export const WEEKDAY_SHORT_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 export const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 
 export const TANK_POSITIONS = ["lower", "upper", "left", "right"] as const;
@@ -46,17 +46,17 @@ export type FeedingScopeStatus = FeedingScheduleStatus & {
   scopeLabel: string | null;
 };
 
-// Tank names look like "Lower-14.6L", "right 90L" or "200L"; either part may be missing.
+// Tank names look like "Lower 14.6L" or "200L"; either part may be missing. Older "Lower-14.6L" names still parse.
 export function parseTankName(name: string): TankGroup {
   const position = /^\s*(lower|upper|left|right)(?![a-z])/i.exec(name)?.[1].toLowerCase() ?? null;
   const size = /(?:^|[^\d.])(\d+(?:\.\d+)?)\s*L(?![a-z])/i.exec(name)?.[1];
   return { position: position as TankPosition | null, sizeLiters: size === undefined ? null : Number(size) };
 }
 
-// Inverse of parseTankName: "Lower-9.6L", a custom label such as "Middle-9.6L", or "9.6L".
+// Inverse of parseTankName: "Lower 9.6L", a custom label such as "Middle 9.6L", or "9.6L".
 export function formatTankName(label: string | null, sizeLiters: number) {
   const trimmed = label?.trim();
-  return trimmed ? `${trimmed}-${sizeLiters}L` : `${sizeLiters}L`;
+  return trimmed ? `${trimmed} ${sizeLiters}L` : `${sizeLiters}L`;
 }
 
 // "middle", "MIDDLE" → "Middle": first letter upper case, the rest lower case.
@@ -103,7 +103,7 @@ export function isoWeekday(dateKey: string) {
 }
 
 export function formatWeekdays(weekdays: readonly number[]) {
-  return [...weekdays].sort((a, b) => a - b).map((day) => WEEKDAY_LABELS[day - 1]).join(" ");
+  return [...weekdays].sort((a, b) => a - b).map((day) => WEEKDAY_SHORT_NAMES[day - 1]).join(", ");
 }
 
 // effectiveFrom is the schedule's updated_at: days up to and including it never count as missed.

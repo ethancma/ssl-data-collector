@@ -2,7 +2,7 @@ import { addPacificCalendarDays, pacificDayBoundaryToIso } from "@/lib/pacific-d
 
 import type { HistoryParams } from "./params";
 
-const SEARCH_COLUMNS = ["notes", "system_name", "tank_name", "animal_name", "recorded_by_name"];
+const SEARCH_COLUMNS = ["notes", "system_name", "tank_name", "animal_name", "recorded_by_name", "recorder_initials"];
 
 // Builds the quoted ilike pattern for a PostgREST `or` filter. Inside the quotes `,` `(` `)` `.` are
 // safe; `\`, `"`, `%` and `_` are escaped so they match literally; `*` (PostgREST's wildcard alias) is dropped.
@@ -30,7 +30,6 @@ export function applyHistoryFilters<Q>(query: Q, params: HistoryParams): Q {
   if (params.system !== null) filtered = filtered.eq("system_id", params.system);
   if (params.recorder !== null) filtered = filtered.eq("recorded_by", params.recorder);
   if (params.animal !== null) filtered = filtered.eq("animal_id", params.animal);
-  if (params.source !== null) filtered = filtered.eq("data_source", params.source);
   if (params.outOfRange) filtered = filtered.neq("out_of_range", "{}");
   if (params.q) {
     const pattern = searchPattern(params.q);

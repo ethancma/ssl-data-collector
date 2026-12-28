@@ -36,8 +36,8 @@ export const SMOKE_SECTIONS = [
     file: ".github/skills/e2e-testing/scripts/history.smoke.ts",
   },
   {
-    id: "feeding-schedules",
-    file: ".github/skills/e2e-testing/scripts/feeding-schedules.smoke.ts",
+    id: "system-schedules",
+    file: ".github/skills/e2e-testing/scripts/system-schedules.smoke.ts",
   },
   {
     id: "animal-setup",
@@ -120,6 +120,11 @@ const rules: SelectionRule[] = [
     sections: ["batch-logging"],
   },
   {
+    description: "Daily Operations role gate (Viewer denial lives in the RBAC section)",
+    matches: (file) => file === "app/protected/daily-operations/page.tsx",
+    sections: ["operational-rbac"],
+  },
+  {
     description: "role-gated quick-pick catalog management",
     matches: (file) =>
       /^app\/protected\/settings\/quick-picks(\/|$)/.test(file),
@@ -140,15 +145,15 @@ const rules: SelectionRule[] = [
     sections: ["history"],
   },
   {
-    description: "feeding schedules (settings, Home due-today item, Systems display)",
+    description: "system schedules (settings, Home due items, Systems display)",
     matches: (file) =>
-      /^app\/protected\/settings\/feeding-schedules(\/|$)/.test(file) ||
-      file === "components/settings/feeding-schedule-manager.tsx" ||
-      file === "lib/systems/feeding-schedule.ts" ||
+      /^app\/protected\/settings\/system-schedules(\/|$)/.test(file) ||
+      /^components\/settings\/(feeding-schedule-editor|system-schedule-manager|schedule-summary-row|weekday-picker)\.tsx$/.test(file) ||
+      /^lib\/systems\/(feeding|activity)-schedule\.ts$/.test(file) ||
       file === "lib/systems/snapshot.ts" ||
       file === "components/systems/snapshot-ui.tsx" ||
       /^app\/protected\/(systems\/data|home\/(data|derivations))\.ts$/.test(file),
-    sections: ["feeding-schedules"],
+    sections: ["system-schedules"],
   },
   {
     description: "animal setup (animals, tank placement, retiring)",
@@ -186,6 +191,11 @@ const rules: SelectionRule[] = [
     sections: "full",
   },
   {
+    description: "global styles (layout, viewport, and every daily form)",
+    matches: (file) => file === "app/globals.css",
+    sections: ["daily-operations", "sidebar-shell", "batch-logging", "systems-trends"],
+  },
+  {
     description: "shared application or runtime configuration",
     matches: (file) =>
       /^components\/ui\//.test(file) ||
@@ -193,7 +203,7 @@ const rules: SelectionRule[] = [
       /^(components\.json|package(-lock)?\.json|next\.config\.ts|postcss\.config\.mjs|proxy\.ts|tailwind\.config\.ts|vite\.config\.[cm]?[jt]s|wrangler\.(jsonc?|toml))$/.test(
         file,
       ) ||
-      /^app\/(globals\.css|layout\.tsx|page\.tsx)$/.test(file),
+      /^app\/(layout\.tsx|page\.tsx)$/.test(file),
     sections: "full",
   },
 ];
@@ -247,6 +257,22 @@ export function selectSmokeSections(
   };
 }
 
+// CI runs the feature selection on the Worker (the deployed runtime). The standard
+// Next.js runtime gets this smoke unless the change escalated to the full suite.
+const RUNTIME_SMOKE_SECTION_IDS: readonly SmokeSectionId[] = ["auth-admin", "sidebar-shell"];
+
+export function runtimeSmokeSelection(selection: SmokeSelection): SmokeSelection {
+  if (selection.escalatedToFullSuite || selection.sections.length === 0) return selection;
+  return {
+    ...selection,
+    sections: SMOKE_SECTIONS.filter(({ id }) => RUNTIME_SMOKE_SECTION_IDS.includes(id)),
+    reasons: new Map(RUNTIME_SMOKE_SECTION_IDS.map((id) => [
+      id,
+      ["runtime smoke: feature sections run on the Worker runtime"],
+    ])),
+  };
+}
+
 export function gitChangedFiles(
   { base, workingTree, cwd = process.cwd() }: { base?: string; workingTree: boolean; cwd?: string },
 ): string[] {
@@ -270,18 +296,23 @@ interface CliOptions {
   files: string[];
   full: boolean;
   run: boolean;
+  runtimeSmoke: boolean;
   base?: string;
   workingTree: boolean;
 }
 
 function parseArgs(args: readonly string[]): CliOptions {
-  const options: CliOptions = { files: [], full: false, run: false, workingTree: false };
+  const options: CliOptions = {
+    files: [], full: false, run: false, runtimeSmoke: false, workingTree: false,
+  };
   let sourceCount = 0;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--run") {
       options.run = true;
+    } else if (argument === "--runtime-smoke") {
+      options.runtimeSmoke = true;
     } else if (argument === "--full") {
       options.full = true;
       sourceCount += 1;
@@ -342,7 +373,7 @@ function main(): void {
     if (options.base || options.workingTree) {
       console.log(`Source: ${[options.base && `committed branch diff against ${options.base}`, options.workingTree && "staged, unstaged, and untracked files"].filter(Boolean).join(" + ")}`);
     }
-    const selection = options.full
+    const fullSelection = options.full
       ? {
           files: [],
           sections: [...SMOKE_SECTIONS],
@@ -352,6 +383,7 @@ function main(): void {
           escalatedToFullSuite: true,
         }
       : selectSmokeSections(options.files);
+    const selection = options.runtimeSmoke ? runtimeSmokeSelection(fullSelection) : fullSelection;
 
     printSelection(selection, options.full, options.run);
     if (!options.run || selection.sections.length === 0) return;

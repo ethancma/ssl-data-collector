@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ARM_CURLING_PERCENTAGES,
+  CHECK_TYPES,
   CONSUMPTION_STATUSES,
   HEALTH_ISSUE_LABELS,
   HEALTH_ISSUE_TYPES,
@@ -58,7 +59,7 @@ function draftFromRecord(dataset: HistoryDataset, record: RecordData): Draft {
   switch (dataset) {
     case "daily_check":
       values.water_running = record.water_running === true;
-      addText("temperature");
+      addText("sump_level_checked", "temperature");
       addNotes();
       break;
     case "feeding":
@@ -73,7 +74,7 @@ function draftFromRecord(dataset: HistoryDataset, record: RecordData): Draft {
       addText("chemical_name", "amount", "unit", "reason");
       break;
     case "health_observation":
-      addText("severity", "spine_count", "arm_curling_percent");
+      addText("observation_period", "severity", "spine_count", "arm_curling_percent");
       values.issues = Array.isArray(record.issues) ? record.issues.filter((issue): issue is string => typeof issue === "string") : [];
       addNotes();
       break;
@@ -326,6 +327,11 @@ export function HistoryEditForm({
             <option value="false">No</option>
           </select>
         </div>
+        {selectField("sump_level_checked", "Sump level checked", [
+          { value: "", label: "Not recorded" },
+          { value: "true", label: "Yes" },
+          { value: "false", label: "No" },
+        ])}
         {textField("temperature", "Temperature (°C)", { type: "number", step: "0.01" })}
         {notesField()}
       </>}
@@ -358,6 +364,10 @@ export function HistoryEditForm({
         {notesField("reason")}
       </>}
       {row.dataset === "health_observation" && <>
+        {selectField("observation_period", "Observation period", [
+          ...(row.observation_period ? [] : [{ value: "", label: "Not recorded" }]),
+          ...CHECK_TYPES.map((period) => ({ value: period, label: period })),
+        ])}
         {selectField("severity", "Severity", [1, 2, 3, 4, 5].map((value) => ({ value: String(value), label: String(value) })))}
         <fieldset className="grid gap-2 sm:col-span-2">
           <legend className="text-sm font-medium">Observed issues</legend>

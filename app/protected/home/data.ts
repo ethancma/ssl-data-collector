@@ -4,6 +4,7 @@ import {
   pacificDayBoundaryToIso,
 } from "@/lib/pacific-date-time";
 import { createClient } from "@/lib/supabase/server";
+import { OVERDUE_LOOKBACK_DAYS } from "@/lib/systems/activity-schedule";
 
 export type HomeDashboardSourceData = {
   systems: Array<{ id: number; name: string; requires_weekly_water_quality: boolean }>;
@@ -17,6 +18,8 @@ export type HomeDashboardSourceData = {
     updated_at: string;
   }>;
   tanks: Array<{ id: number; system_id: number; name: string }>;
+  activitySchedules: Array<{ system_id: number; activity: string; weekdays: number[]; updated_at: string }>;
+  filterChanges: Array<{ system_id: number; performed_at: string }>;
   waterQualityReadings: Array<{
     system_id: number;
     tested_at: string;
@@ -44,6 +47,9 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
   const now = new Date();
   const since36h = new Date(now.getTime() - 36 * 60 * 60 * 1000).toISOString();
   const since14d = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000).toISOString();
+  const sinceFilterLookback = new Date(
+    now.getTime() - (OVERDUE_LOOKBACK_DAYS + 1) * 24 * 60 * 60 * 1000,
+  ).toISOString();
   const todayKey = pacificDateKey(now);
   const todayStart = pacificDayBoundaryToIso(todayKey);
   const tomorrowStart = pacificDayBoundaryToIso(addPacificCalendarDays(todayKey, 1));
@@ -59,7 +65,10 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
     { data: animals, error: animalsError },
     { data: feedingSchedules, error: feedingSchedulesError },
     { data: tanks, error: tankRowsError },
-  ] = await Promise.all([    supabase
+    { data: activitySchedules, error: activitySchedulesError },
+    { data: filterChanges, error: filterChangesError },
+  ] = await Promise.all([
+    supabase
       .from("systems")
       .select("id, name, requires_weekly_water_quality")
       .order("name", { ascending: true })
@@ -93,6 +102,12 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
     supabase.from("animals").select("quantity").eq("status", "active"),
     supabase.from("feeding_schedules").select("system_id, tank_position, size_liters, weekdays, updated_at"),
     supabase.from("tanks").select("id, system_id, name"),
+    supabase.from("system_activity_schedules").select("system_id, activity, weekdays, updated_at"),
+    supabase
+      .from("maintenance_logs")
+      .select("system_id, performed_at")
+      .eq("task_type", "filter_change")
+      .gte("performed_at", sinceFilterLookback),
   ]);
 
   const loadError =
@@ -105,7 +120,9 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
     healthCountError ??
     animalsError ??
     feedingSchedulesError ??
-    tankRowsError;
+    tankRowsError ??
+    activitySchedulesError ??
+    filterChangesError;
 
   if (loadError) return { ok: false, error: loadError.message };
 
@@ -117,6 +134,8 @@ export async function loadHomeDashboardData(): Promise<HomeDashboardLoadResult> 
       feedingLogs: feedingLogs ?? [],
       feedingSchedules: feedingSchedules ?? [],
       tanks: tanks ?? [],
+      activitySchedules: (activitySchedules ?? []).map((row) => ({ ...row, weekdays: row.weekdays as number[] })),
+      filterChanges: filterChanges ?? [],
       waterQualityReadings: waterQualityReadings ?? [],
       chemicalAdditions: chemicalAdditions ?? [],
       recentHealthObservations: recentHealthObservations ?? [],

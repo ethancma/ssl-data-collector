@@ -64,7 +64,10 @@ export function HighlightsFeed({
               {item.detail && (
                 <span className="text-sm text-muted-foreground">{item.detail}</span>
               )}
-              <span className="text-xs text-muted-foreground">{formatWhen(item.at)}</span>
+              {/* Relative to Date.now(), so the server and client can differ by a minute. */}
+              <span className="text-xs text-muted-foreground" suppressHydrationWarning>
+                {formatWhen(item.at)}
+              </span>
             </div>
           </li>
         );

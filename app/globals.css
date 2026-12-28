@@ -134,7 +134,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  /* Four columns fit search in one cell, so History's eight boxes fill two even rows. */
+  /* Keep the primary History filters and search on the first row. */
   .filter-grid__search {
     grid-column: auto;
   }
@@ -184,6 +184,74 @@
     display: none;
   }
 }
+/* Health observation roster: stacked on phones; Animal | Severity | Issues with notes
+   below in mid-width panels; a separate Notes column once there's room. */
+.health-roster {
+  container-type: inline-size;
+}
+
+.health-roster__header,
+.health-roster__header-notes {
+  display: none;
+}
+
+.health-roster__lead {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+@container (min-width: 28rem) {
+  .health-roster__lead {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+}
+
+@container (min-width: 42rem) {
+  .health-roster__header,
+  .health-roster__row {
+    grid-template-columns: minmax(6rem, 9rem) 14rem minmax(0, 1fr);
+  }
+
+  .health-roster__header {
+    display: grid;
+  }
+
+  .health-roster__lead {
+    display: contents;
+  }
+
+  .health-roster__notes {
+    grid-column: 3;
+  }
+}
+
+@container (min-width: 64rem) {
+  .health-roster__header,
+  .health-roster__row {
+    grid-template-columns: minmax(6rem, 9rem) 14rem minmax(0, 1fr) minmax(10rem, 14rem);
+  }
+
+  .health-roster__header-notes {
+    display: block;
+  }
+
+  .health-roster__notes {
+    grid-column: auto;
+  }
+
+  .health-roster__notes-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+
 @layer base {
   body {
     background-color: hsl(var(--background));

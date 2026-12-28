@@ -45,15 +45,18 @@ The selector applies this policy:
 | Batch feeding and batch Star treatment logging | `batch-logging.smoke.ts` |
 | Systems page and water-quality trend charts | `systems-trends.smoke.ts` |
 | ISeaU patient lineup/comparison and real-data transformations | `daily-logging-forms.smoke.ts` |
-| Feeding schedules (settings, Home, Systems) | `feeding-schedules.smoke.ts` |
+| System schedules (settings, Home, Systems) | `system-schedules.smoke.ts` |
 | History page (`app/protected/history`, `components/history`, `lib/history`) | `history.smoke.ts` |
 | Animal setup (`app/protected/settings/animal-setup`, its components and validation) | `animal-setup.smoke.ts` |
+| Global styles (`app/globals.css`) | `daily-logging-forms`, `sidebar-ui`, `batch-logging`, and `systems-trends` smoke scripts |
 | Shared application or runtime files, unknown application or runtime files, shared e2e helpers | Full suite |
 | Supabase migrations, RLS/grants, database config, or seed data | Full suite (Tier 3+) |
 | Documentation or other non-runtime files only | No browser section |
 
 Selector-only changes and their unit tests need no browser section. Changes to preflight,
 setup/cleanup, helpers, fixtures, worktree setup, or CI select the full suite.
+In PR CI the Worker job runs the selection; the Next.js job adds `--runtime-smoke`, which
+runs `auth-and-admin` and `sidebar-ui` unless the selection escalated to the full suite.
 
 The full suite includes every section script, so migration and broad changes cannot
 silently omit operational RBAC coverage. The selector only chooses sections; it does not
@@ -158,14 +161,13 @@ or cleanup is active before manually removing the exact lock directory named in 
    - Water quality reading (configured `WATER_QUALITY_PARAMS`) → confirm `water_quality_readings` row, with
      `ph_source` set correctly (`apex_probe` vs `manual`).
    - Chemical addition → confirm `chemical_additions` row.
-   - Health observation → confirm the numeric score and `health_observations` row; verify
+   - Health observation → confirm the numeric score, the chosen AM/PM `observation_period`,
+     and the `health_observations` row; verify
      ISeaU patient inclusion/current status against the agreed threshold and time window.
      Test attachments only if photo upload is enabled in the release under test.
    - Maintenance log → confirm the `maintenance_logs` row. Do not assume recurring-task
      tables or due-date recomputation exist; check the implemented schema first.
-   - Historical import / paper backfill → confirm rows are tagged with the right
-     `data_source` (`import` / `paper_backfill`) and correct `entered_at` vs.
-     event-time split.
+   - Backdated entries → confirm the correct `entered_at` vs. event-time split.
 4. **Check the "Today" dashboard** reflects what you just logged (done/outstanding badges
    update for the right system).
 5. **Click every tab touched by the change** while the dev server keeps running in the

@@ -6,6 +6,7 @@ import {
   type WaterQualityTargetRange,
 } from "@/lib/daily-operations/water-quality-targets";
 import { addPacificCalendarDays, getPacificDateTimeParts, pacificDateKey } from "@/lib/pacific-date-time";
+import { formatScheduleDate, type SystemActivityStatuses } from "@/lib/systems/activity-schedule";
 import { isoWeekday, WEEKDAY_NAMES, type SystemFeedingSummary } from "@/lib/systems/feeding-schedule";
 
 // Pacific hour after which a check that is still unlogged counts as missed.
@@ -18,7 +19,7 @@ export type CheckState = "done" | "due" | "missed";
 type Severity = number;
 
 type Concern = {
-  kind: "check_missed" | "water_off" | "health" | "out_of_range" | "yesterday_missed" | "feeding_overdue";
+  kind: "check_missed" | "water_off" | "health" | "out_of_range" | "yesterday_missed" | "feeding_overdue" | "schedule_overdue";
   status: Exclude<SnapshotStatus, "ok">;
   text: string;
 };
@@ -31,6 +32,7 @@ export type SystemSnapshotInput = {
   latestWater: { testedAt: string; values: Partial<Record<WaterQualityParameter, number | null>> } | null;
   lastFedAt: string | null;
   feeding: SystemFeedingSummary | null;
+  activities: SystemActivityStatuses;
   targets: readonly WaterQualityTargetRange[];
 };
 
@@ -58,6 +60,8 @@ export type SystemSnapshot = {
   nextFeedingDue: string | null;
   nextFeedingText: string | null;
   feedingOverdue: boolean;
+  // Only activities due today or overdue; upcoming days live in Settings > System schedules.
+  activityChips: { label: string; overdue: boolean }[];
 };
 
 const STATUS_RANK: Record<SnapshotStatus, number> = { attention: 0, watch: 1, ok: 2 };
@@ -66,8 +70,9 @@ const KIND_RANK: Record<Concern["kind"], number> = {
   water_off: 1,
   health: 2,
   feeding_overdue: 3,
-  yesterday_missed: 4,
-  out_of_range: 5,
+  schedule_overdue: 4,
+  yesterday_missed: 5,
+  out_of_range: 6,
 };
 
 export function statusRank(status: SnapshotStatus) {
@@ -165,6 +170,23 @@ export function deriveSystemSnapshot(input: SystemSnapshotInput): SystemSnapshot
     });
   }
 
+  const activityChips: SystemSnapshot["activityChips"] = [];
+  for (const [name, status] of [
+    ["Water quality test", input.activities.waterQuality],
+    ["Filter swap", input.activities.filterSwap],
+  ] as const) {
+    if (status?.overdueSince) {
+      concerns.push({
+        kind: "schedule_overdue",
+        status: "watch",
+        text: `${name} overdue since ${formatScheduleDate(status.overdueSince, todayKey)}`,
+      });
+      activityChips.push({ label: `${name} overdue`, overdue: true });
+    } else if (status?.dueToday) {
+      activityChips.push({ label: `${name} due today`, overdue: false });
+    }
+  }
+
   const readings: WaterReadingSummary[] = WATER_QUALITY_PARAMS.map((param) => {
     const value = input.latestWater?.values[param.key] ?? null;
     const target = resolveWaterQualityTarget(input.targets, systemId, param.key);
@@ -212,5 +234,6 @@ export function deriveSystemSnapshot(input: SystemSnapshotInput): SystemSnapshot
     nextFeedingDue: input.feeding?.nextDueDate ?? null,
     nextFeedingText: input.feeding?.nextDueDate ? nextFeedingText(input.feeding.nextDueDate, todayKey) : null,
     feedingOverdue: Boolean(input.feeding?.overdueSince),
+    activityChips,
   };
 }

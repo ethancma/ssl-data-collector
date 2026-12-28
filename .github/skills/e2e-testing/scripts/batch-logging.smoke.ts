@@ -187,7 +187,7 @@ test.describe("Batch feeding UI", () => {
     const rows = dbQuery(`select feeding.id, feeding.animal_id, feeding.tank_id,
       feeding.food_catalog_id, catalog.name as food_name,
       catalog.default_unit as catalog_default_unit, feeding.amount_value,
-      feeding.notes, feeding.recorded_by, feeding.data_source
+      feeding.notes, feeding.recorded_by
       from core.feeding_logs as feeding
       join core.food_catalog as catalog on catalog.id = feeding.food_catalog_id
       where feeding.notes = ${lit(notes("UI feeding"))} order by feeding.animal_id`);
@@ -202,7 +202,6 @@ test.describe("Batch feeding UI", () => {
       expect(Number(item.amount_value)).toBe(2.5);
       expect(item.catalog_default_unit).toBe(food[0].default_unit);
       expect(item.recorded_by).toBe(refs.adminProfileId);
-      expect(item.data_source).toBe("live");
     }
     const ledger = dbQuery(`select scope_system_id, scope_tank_id, scope_animal_id, included_animal_ids, excluded_animal_ids, result from core.operational_batch_requests where payload->>'notes' = ${lit(notes("UI feeding"))}`);
     expect(ledger).toHaveLength(1);
@@ -285,7 +284,7 @@ test.describe("Batch star-treatment UI", () => {
     await page.getByLabel("Notes", { exact: true }).fill(notes("UI star"));
     await page.getByRole("button", { name: "Save 1 treatment" }).click();
     await expect(page.getByText(/1 treatment logged/i)).toBeVisible();
-    const rows = dbQuery(`select id, animal_id, tank_id, amount, unit, concentration, concentration_unit, treatment_type, notes, recorded_by, data_source, catalog_id from core.star_treatments where notes = ${lit(notes("UI star"))}`);
+    const rows = dbQuery(`select id, animal_id, tank_id, amount, unit, concentration, concentration_unit, treatment_type, notes, recorded_by, catalog_id from core.star_treatments where notes = ${lit(notes("UI star"))}`);
     expect(rows).toHaveLength(1);
     expect(Number(rows[0].animal_id)).toBe(animals.middleStar.id);
     expect(Number(rows[0].tank_id)).toBe(refs.middleTankId);
@@ -295,7 +294,6 @@ test.describe("Batch star-treatment UI", () => {
     expect(rows[0].concentration_unit).toBe("ppm");
     expect(rows[0].treatment_type).toBe("probiotics");
     expect(rows[0].recorded_by).toBe(refs.adminProfileId);
-    expect(rows[0].data_source).toBe("live");
     expect(Number(rows[0].catalog_id)).toBe(refs.catalogId);
     const ledger = dbQuery(`select result, scope_system_id, scope_tank_id, scope_animal_id from core.operational_batch_requests where operation = 'star_treatment' and payload->>'notes' = ${lit(notes("UI star"))}`);
     expect(ledger).toHaveLength(1);
@@ -318,19 +316,9 @@ test.describe("Batch UI smoke and access", () => {
     await page.getByRole("button", { name: "Save 1 feeding" }).click();
     await expect(page.getByText(/1 feeding logged/i)).toBeVisible();
     const profileId = dbQuery(`select id from core.profiles where email = ${lit(VOLUNTEER_EMAIL)}`)[0].id;
-    expect(dbQuery(`select animal_id, recorded_by, data_source from core.feeding_logs where notes = ${lit(notes("volunteer UI"))}`)).toEqual([
-      { animal_id: animals.middleStar.id, recorded_by: profileId, data_source: "live" },
+    expect(dbQuery(`select animal_id, recorded_by from core.feeding_logs where notes = ${lit(notes("volunteer UI"))}`)).toEqual([
+      { animal_id: animals.middleStar.id, recorded_by: profileId },
     ]);
-  });
-
-  test("Viewer cannot access daily operations", async ({ page }) => {
-    await loginAs(page, VIEWER_EMAIL, VIEWER_PASSWORD);
-    const response = await page.goto(`/protected/daily-operations?type=feeding&system=${refs.systemId}`);
-    await expect(
-      page.getByRole("heading", { name: "This page doesn’t exist." }),
-    ).toBeVisible();
-    expect(response?.status()).toBe(404);
-    await expect(page.getByRole("button", { name: /Save .*feedings/ })).toHaveCount(0);
   });
 
   test("Home has no batch exclusion indicators and 390px batch form does not scroll horizontally", async ({ page }) => {
@@ -367,6 +355,33 @@ test.describe("Batch RPC behavior", () => {
     expect(otherActor.error?.code).toBe("SSL02");
     expect(dbQuery(`select request_id from core.operational_batch_requests where request_id = ${lit(requestId)}::uuid`)).toHaveLength(1);
     expect(dbQuery(`select id from core.feeding_logs where notes = ${lit(notes("RPC feeding"))}`)).toHaveLength(1);
+  });
+
+  test("batch initials land on every row, take part in replay, and reject non-letters", async () => {
+    const admin = await signInRoleClient(ADMIN_EMAIL, ADMIN_PASSWORD);
+    const starSelection = lists(eligible("star_treatment", { systemId: refs.systemId }), [animals.middleStar.id, animals.smallStar.id]);
+    const starNotes = notes("RPC star initials");
+    const requestId = newRequestId();
+    const args = starArgs(requestId, starSelection.included, starSelection.excluded, { p_notes: starNotes, p_recorder_initials: " CdJ " });
+    expect((await admin.rpc("create_star_treatment_batch", args)).error).toBeNull();
+    const starRows = dbQuery(`select recorder_initials, recorded_by from core.star_treatments where notes = ${lit(starNotes)}`);
+    expect(starRows).toHaveLength(2);
+    expect(starRows.every((row) => row.recorder_initials === "CdJ" && Number(row.recorded_by) === refs.adminProfileId)).toBe(true);
+    expect((await admin.rpc("create_star_treatment_batch", args)).data).toMatchObject({ replayed: true });
+    const otherInitials = await saveStar(admin, requestId, starSelection.included, starSelection.excluded, { p_notes: starNotes, p_recorder_initials: "IN" });
+    expect(otherInitials.error?.code).toBe("SSL02");
+
+    const feedingSelection = lists(eligible("feeding", { systemId: refs.systemId }), [animals.middleStar.id]);
+    const invalidNotes = notes("RPC invalid initials");
+    const invalid = await saveFeeding(admin, newRequestId(), feedingSelection.included, feedingSelection.excluded, { p_notes: invalidNotes, p_recorder_initials: "C.J" });
+    expect(invalid.error?.code).toBe("23514");
+    expect(dbQuery(`select id from core.feeding_logs where notes = ${lit(invalidNotes)}`)).toHaveLength(0);
+
+    const blankNotes = notes("RPC blank initials");
+    const blankId = newRequestId();
+    expect((await saveFeeding(admin, blankId, feedingSelection.included, feedingSelection.excluded, { p_notes: blankNotes, p_recorder_initials: "  " })).error).toBeNull();
+    expect(dbQuery(`select recorder_initials from core.feeding_logs where notes = ${lit(blankNotes)}`)).toEqual([{ recorder_initials: null }]);
+    expect(dbQuery(`select payload ? 'recorder_initials' as has_key from core.operational_batch_requests where request_id = ${lit(blankId)}::uuid`)).toEqual([{ has_key: false }]);
   });
 
   test("stale preview and null/duplicate lists are rejected without writes", async () => {
@@ -475,9 +490,5 @@ test.describe("Batch RPC behavior", () => {
       const deletion = await client.from("operational_batch_requests").delete().eq("request_id", successful[0]).select("request_id");
       expect(deletion.error ? [] : deletion.data).toHaveLength(0);
     }
-  });
-
-  test("native role mismatch cannot be safely minted by the shared test helper", async () => {
-    test.skip(true, "helpers.ts only signs in the seeded role-matched accounts; a mismatched JWT/profile role would require changing a pre-existing profile or provisioning a disposable Auth account.");
   });
 });

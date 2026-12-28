@@ -7,8 +7,7 @@ These files are ready for direct upload in the Supabase Table Editor:
 | `graham_water_quality.csv` | 270 | `core.water_quality_readings` |
 | `graham_chemical_additions.csv` | 242 | `core.chemical_additions` |
 
-Both files use Graham `system_id = 3`, Admin `recorded_by = 2`, `data_source = import`,
-and UTC timestamps converted from the original `America/Los_Angeles` wall times. They are
+Both files use Graham `system_id = 3`, Admin `recorded_by = 2`, and UTC timestamps converted from the original `America/Los_Angeles` wall times. They are
 specific to the current rebuilt hosted database; verify those two IDs after another rebuild.
 
 ## Upload

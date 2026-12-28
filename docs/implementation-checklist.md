@@ -57,9 +57,8 @@ These are requirements, not claims that the corresponding tables or workflows ex
 
 ## Historical Imports And Star Treatments
 
-Keep import event time separate from entry time and tag rows as `import` or
-`paper_backfill`. Reusable import tools need durable batch/source-row identity to prevent
-duplicates; `data_source` alone is insufficient. Paper backfill should support grid entry
+Keep import event time separate from entry time. Rows no longer record their origin, so
+reusable import tools need durable batch/source-row identity to prevent duplicates. Paper backfill should support grid entry
 and optional source-sheet photos.
 
 Historical Probiotics records without a named treated star cannot become Star treatments

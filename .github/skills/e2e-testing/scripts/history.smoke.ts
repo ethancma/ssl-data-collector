@@ -104,13 +104,15 @@ test.describe("History page as a technician", () => {
   });
 
   test("filters, sorts, and pages", async ({ page }) => {
-    await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(TAG)}&range=90`);
+    await gotoHydrated(page, `/protected/history?dataset=daily_check&q=${encodeURIComponent(TAG)}&range=90&source=legacy`);
     await expect(page.getByRole("heading", { name: "History", level: 1 })).toBeVisible();
     await expect(showingText(page)).toHaveText(new RegExp(`Showing 1–50 of ${CHECK_COUNT}`));
     await expect(page.locator("tbody tr")).toHaveCount(50);
+    await expect(page.getByRole("columnheader", { name: "Source", exact: true })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(showingText(page)).toHaveText(new RegExp(`Showing 51–${CHECK_COUNT} of ${CHECK_COUNT}`));
+    await expect(page).not.toHaveURL(/[?&]source=/);
     await expect(page.locator("tbody tr")).toHaveCount(CHECK_COUNT - 50);
     await page.getByRole("button", { name: "Previous", exact: true }).click();
     await expect(showingText(page)).toHaveText(/Showing 1–50/);
@@ -182,8 +184,9 @@ test.describe("History page as a technician", () => {
 
     expect(text.charCodeAt(0)).toBe(0xfeff);
     const lines = text.slice(1).split("\r\n");
-    expect(lines[0]).toBe('"Time","System","Check","Water running","Temperature (°C)","Recorded by","Source","Notes"');
+    expect(lines[0]).toBe('"Time","System","Check","Water running","Sump level checked","Temperature (°C)","Recorded by","Initials","Notes"');
     expect(lines.length - 1).toBe(total);
+    expect(lines.slice(1).every((line) => line.includes(',"Yes","Not recorded",'))).toBe(true);
     expect(lines.some((line) => line.endsWith(`"'${FORMULA_NOTE}"`))).toBe(true);
     expect(lines.slice(1).every((line) => line.includes(`"${technicianName}"`))).toBe(true);
   });
@@ -253,9 +256,9 @@ test.describe("History correction", () => {
       ["error", tech.id, 15],
     ] as const) {
       const [row] = dbQuery(`insert into core.daily_checks
-        (system_id, check_type, water_running, temperature, checked_at, recorded_by, data_source, notes)
+        (system_id, check_type, water_running, temperature, checked_at, recorded_by, notes)
         values (${system.id}, 'AM', true, ${temperature}, now() - interval '1 hour',
-          ${recorder}, 'import', ${sqlLiteral(`${tag} ${name}`)}) returning id`);
+          ${recorder}, ${sqlLiteral(`${tag} ${name}`)}) returning id`);
       ids[name] = Number(row.id);
     }
     const [feeding] = dbQuery(`insert into core.feeding_logs
@@ -287,7 +290,7 @@ test.describe("History correction", () => {
   });
 
   function dailyRow(name: string) {
-    return dbQuery(`select id, system_id, check_type, checked_at, recorded_by, data_source,
+    return dbQuery(`select id, system_id, check_type, checked_at, recorded_by,
       entered_at, water_running, temperature, notes from core.daily_checks where id = ${ids[name]}`)[0];
   }
 
@@ -398,7 +401,7 @@ test.describe("History correction", () => {
 
   test("feeding consumption sets, preserves, and clears the checked timestamp", async ({ page }) => {
     const feedingRow = () => dbQuery(`select id, tank_id, animal_id, food_catalog_id, amount_value,
-      fed_at, recorded_by, data_source, entered_at, consumption_status, consumption_checked_at, notes
+      fed_at, recorded_by, entered_at, consumption_status, consumption_checked_at, notes
       from core.feeding_logs where id = ${ids.feeding}`)[0];
     const before = feedingRow();
     expect(before.consumption_status).toBeNull();
@@ -430,7 +433,7 @@ test.describe("History correction", () => {
 
   test("Star correction uses the RPC and preserves catalog and provenance", async ({ page }) => {
     const treatmentRow = () => dbQuery(`select id, animal_id, tank_id, catalog_id, treatment_type,
-      amount, unit, concentration, concentration_unit, administered_at, recorded_by, data_source,
+      amount, unit, concentration, concentration_unit, administered_at, recorded_by,
       entered_at, notes from core.star_treatments where id = ${ids.star}`)[0];
     const before = treatmentRow();
     const catalogBefore = dbQuery(`select * from core.star_treatment_catalog where id = ${before.catalog_id}`)[0];
@@ -471,9 +474,9 @@ test.describe("History delete and restore", () => {
       ["retry a", tech.id], ["retry b", tech.id],
     ] as const).entries()) {
       const [row] = dbQuery(`insert into core.daily_checks
-        (system_id, check_type, water_running, temperature, checked_at, recorded_by, data_source, notes)
+        (system_id, check_type, water_running, temperature, checked_at, recorded_by, notes)
         values (${system.id}, 'AM', true, 15, date_trunc('minute', now()) - interval '5 hours' - interval '${index * 7} minutes',
-          ${recorder}, 'import', ${sqlLiteral(`${tag} ${name}`)}) returning id, checked_at`);
+          ${recorder}, ${sqlLiteral(`${tag} ${name}`)}) returning id, checked_at`);
       ids[name] = Number(row.id);
       times[name] = new Date(row.checked_at as string | Date).toISOString();
     }
@@ -506,7 +509,6 @@ test.describe("History delete and restore", () => {
         {},
         { arm_curling_percent: 15 },
         { issues: ["lesion"], arm_curling_percent: 50 },
-        { data_source: "import" },
       ]) {
         const { error } = await technician.from("health_observations").insert({ ...base, ...extra });
         expect(error?.code).toBe("23514");
@@ -533,11 +535,11 @@ test.describe("History delete and restore", () => {
       expect(cleared.data?.arm_curling_percent).toBeNull();
 
       const [legacy] = dbQuery(`insert into core.health_observations
-        (animal_id, tank_id, severity, issues, data_source, notes, recorded_by)
-        values (${star.id}, ${star.tankId}, 2, array['arm_curling']::text[], 'import',
+        (animal_id, tank_id, severity, issues, notes, recorded_by)
+        values (${star.id}, ${star.tankId}, 2, array['arm_curling']::text[],
           ${sqlLiteral(`${tag} legacy`)}, ${Number(recorder.id)}) returning id`);
       const legacyId = Number(legacy.id);
-      const legacyRow = () => dbQuery(`select issues, arm_curling_percent, notes from core.health_observations
+      const legacyRow = () => dbQuery(`select issues, arm_curling_percent, observation_period, notes from core.health_observations
         where id = ${legacyId}`)[0];
 
       await loginAs(page, TECH_EMAIL, TECH_PASSWORD);
@@ -564,7 +566,15 @@ test.describe("History delete and restore", () => {
       await dialog.getByLabel("Notes").fill(`${tag} legacy corrected`);
       await dialog.getByRole("button", { name: "Save changes" }).click();
       await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
-      expect(legacyRow().arm_curling_percent).toBeNull();
+      expect(legacyRow()).toMatchObject({ arm_curling_percent: null, observation_period: null });
+
+      await dialog.getByRole("button", { name: "Edit record" }).click();
+      const period = dialog.getByLabel("Observation period");
+      await expect(period).toHaveValue("");
+      await period.selectOption("AM");
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+      await expect(dialog.getByRole("button", { name: "Edit record" })).toBeVisible();
+      expect(legacyRow().observation_period).toBe("AM");
 
       await dialog.getByRole("button", { name: "Edit record" }).click();
       await percentages.selectOption("75");
@@ -589,14 +599,14 @@ test.describe("History delete and restore", () => {
       expect(legacyRow()).toMatchObject({ issues: ["arm_curling"], arm_curling_percent: null });
 
       const [paper] = dbQuery(`insert into core.health_observations
-        (animal_id, tank_id, severity, issues, data_source, notes, recorded_by)
-        values (${star.id}, ${star.tankId}, 2, array['arm_curling']::text[], 'paper_backfill',
+        (animal_id, tank_id, severity, issues, notes, recorded_by)
+        values (${star.id}, ${star.tankId}, 2, array['arm_curling']::text[],
           ${sqlLiteral(`${tag} paper`)}, ${Number(recorder.id)}) returning id`);
       const paperId = Number(paper.id);
       const snapshot = () => dbQuery(`select to_jsonb(ho) as row from core.health_observations ho
         where id = ${paperId}`)[0]?.row;
       const before = snapshot();
-      expect(before).toMatchObject({ data_source: "paper_backfill", arm_curling_percent: null });
+      expect(before).toMatchObject({ arm_curling_percent: null, observation_period: null });
       const deleted = await technician.rpc("delete_history_records", { p_table: "health_observations", p_ids: [paperId] });
       expect(deleted.error).toBeNull();
       const forged = await technician.from("health_observations")
@@ -611,7 +621,7 @@ test.describe("History delete and restore", () => {
   });
 
   function checkRow(name: string) {
-    return dbQuery(`select id, recorded_by, entered_at, data_source, checked_at, notes
+    return dbQuery(`select id, recorded_by, entered_at, checked_at, notes
       from core.daily_checks where id = ${ids[name]}`)[0] ?? null;
   }
 
@@ -692,7 +702,8 @@ test.describe("History delete and restore", () => {
     const restored = checkRow("forged");
     const [tech] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`);
     expect(restored.recorded_by).toBe(tech.id);
-    expect(restored.data_source).toBe("live");
+    expect(Date.parse(String(restored.entered_at)))
+      .toBeGreaterThan(Date.parse(String((snapshot.row as Record<string, unknown>).entered_at)));
   });
 
   test("a form notes entries already recorded today without blocking save", async ({ page }) => {
@@ -765,8 +776,8 @@ test.describe("History delete and restore", () => {
           : table === "chemical_additions"
             ? `${systemId}, ${pick.id}, ${sqlLiteral(name)}, 1, 'mL'`
             : `${star.id}, ${star.tankId}, ${pick.id}, ${sqlLiteral(name)}, 1, 'mL', ${sqlLiteral(name)}`;
-        const [created] = dbQuery(`insert into core.${table} (${fields}, recorded_by, entered_at, data_source)
-          values (${values}, ${recorder.id}, now() - interval '1 day', 'import') returning id`);
+        const [created] = dbQuery(`insert into core.${table} (${fields}, recorded_by, entered_at)
+          values (${values}, ${recorder.id}, now() - interval '1 day') returning id`);
         rowId = Number(created.id);
         const snapshot = () => dbQuery(`select to_jsonb(t) as row from core.${table} t where id = ${rowId}`)[0]?.row;
         const before = snapshot();
@@ -811,8 +822,8 @@ test.describe("History delete and restore", () => {
       const [recorder] = dbQuery(`select id from core.profiles where email = ${sqlLiteral(VOLUNTEER_EMAIL)}`);
       dbQuery(`insert into core.water_quality_target_ranges (system_id, parameter_key, min_value, max_value)
         values (${system.id}, 'salinity', 0, 100)`);
-      const [created] = dbQuery(`insert into core.water_quality_readings (system_id, salinity, recorded_by, data_source)
-        values (${system.id}, 33, ${recorder.id}, 'paper_backfill') returning id`);
+      const [created] = dbQuery(`insert into core.water_quality_readings (system_id, salinity, recorded_by)
+        values (${system.id}, 33, ${recorder.id}) returning id`);
       const snapshot = () => dbQuery(`select to_jsonb(t) as row from core.water_quality_readings t where id = ${created.id}`)[0]?.row;
       const before = snapshot();
       dbQuery(`update core.water_quality_target_ranges set max_value = 1 where system_id = ${system.id}`);

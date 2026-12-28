@@ -53,9 +53,10 @@ export async function loadDailyOperationsData(): Promise<SharedFormData> {
     supabase
       .from("systems")
       .select("id, name, requires_temperature")
+      .order("daily_operations_order", { ascending: true, nullsFirst: false })
       .order("name", { ascending: true })
       .order("id", { ascending: true }),
-    supabase.from("tanks").select("id, name, system_id").order("name").order("id"),
+    supabase.from("tanks").select("id, name, system_id, shelf_position, size_liters").order("name").order("id"),
     supabase
       .from("animals")
       .select("id, name, tank_id, species_id, tracking_type, status")

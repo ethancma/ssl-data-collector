@@ -4,17 +4,12 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_call:
-    inputs:
-      release_target:
-        type: string
-        default: ci
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_target || 'ci' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,7 +39,6 @@ jobs:
       - run: npm run check:cloudflare
 
   e2e:
-    needs: verify
     strategy:
       fail-fast: false
       matrix:
@@ -64,13 +58,19 @@ jobs:
         id: plan
         env:
           BASE_REF: ${{ github.base_ref }}
+          APP_RUNTIME: ${{ matrix.runtime }}
         run: |
           set -euo pipefail
+          # PRs run the selected sections on the deployed Worker runtime and a runtime
+          # smoke on Next.js (full on both when the change escalates); main runs full.
           if [ -n "$BASE_REF" ]; then
-            npm run -s test:e2e:plan -- --base "origin/$BASE_REF" | tee plan.txt
+            args="--base origin/$BASE_REF"
+            if [ "$APP_RUNTIME" = next ]; then args="$args --runtime-smoke"; fi
           else
-            npm run -s test:e2e:plan -- --full | tee plan.txt
+            args="--full"
           fi
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+          npm run -s test:e2e:plan -- $args | tee plan.txt
           grep -q "Selected smoke sections: none" plan.txt && echo "skip=true" >> "$GITHUB_OUTPUT" || true
       - name: Start local Supabase (migrations + seed)
         if: steps.plan.outputs.skip != 'true'
@@ -84,10 +84,10 @@ jobs:
         if: steps.plan.outputs.skip != 'true'
         env:
           APP_RUNTIME: ${{ matrix.runtime }}
-          BASE_REF: ${{ github.base_ref }}
+          PLAN_ARGS: ${{ steps.plan.outputs.args }}
         run: |
           set -euo pipefail
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps --only-shell chromium
           echo "NEXT_PUBLIC_SITE_URL=http://localhost:3000" >> "$GITHUB_ENV"
           echo "E2E_BASE_URL=http://localhost:3000" >> "$GITHUB_ENV"
           export NEXT_PUBLIC_SITE_URL=http://localhost:3000
@@ -115,11 +115,7 @@ jobs:
             sleep 2
           done
           if [ "$ready" != true ]; then cat app.log; exit 1; fi
-          if [ -n "$BASE_REF" ]; then
-            npm run -s test:e2e:plan -- --base "origin/$BASE_REF" --run
-          else
-            npm run -s test:e2e:plan -- --full --run
-          fi
+          npm run -s test:e2e:plan -- $PLAN_ARGS --run
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

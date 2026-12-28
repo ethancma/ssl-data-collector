@@ -181,7 +181,7 @@ function ExpandedSidebar({
           )}
         >
           <span className="flex h-11 w-11 shrink-0 items-center justify-center sm:h-9 sm:w-9">
-            <Image src="/ssl-logo.jpg" alt="" width={32} height={32} className="rounded-full" unoptimized />
+            <Image src="/ssl-logo.jpg" alt="" width={32} height={32} className="rounded-full" loading="eager" unoptimized />
           </span>
           <span className="truncate text-sm font-semibold">SSL Data Collection</span>
         </SidebarLink>
@@ -267,7 +267,7 @@ function CollapsedSidebar({
           aria-current={isHomeActive ? "page" : undefined}
           className={cn(iconButtonClassName, isHomeActive && activeClassName)}
         >
-          <Image src="/ssl-logo.jpg" alt="" width={32} height={32} className="rounded-full" unoptimized />
+          <Image src="/ssl-logo.jpg" alt="" width={32} height={32} className="rounded-full" loading="eager" unoptimized />
         </SidebarLink>
         <SidebarToggleButton expanded={overlayOpen} onToggle={onToggleCollapsed} />
       </div>
@@ -399,8 +399,8 @@ export function ProtectedSidebar({
               icon: SlidersHorizontal,
             },
             {
-              href: "/protected/settings/feeding-schedules",
-              label: "Feeding schedules",
+              href: "/protected/settings/system-schedules",
+              label: "System schedules",
               icon: CalendarDays,
             },
             {

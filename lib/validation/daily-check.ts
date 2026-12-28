@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { CHECK_TYPES } from "@/lib/config/reference-data";
-import { dateField, idField, timeField } from "@/lib/validation/common-fields";
+import { dateField, idField, recorderInitialsField, timeField } from "@/lib/validation/common-fields";
 
 export const TEMPERATURE_UNITS = ["F", "C"] as const;
 export type TemperatureUnit = (typeof TEMPERATURE_UNITS)[number];
@@ -68,6 +68,7 @@ const dailyCheckSystemSchema = z.object({
   systemId: idField("Select a system"),
   requiresTemperature: z.boolean(),
   waterRunning: z.boolean(),
+  sumpLevelChecked: z.boolean(),
   temperature: z.string(),
   temperatureSource: z.object({
     value: temperatureField,
@@ -84,6 +85,7 @@ export const dailyCheckSchema = z
     checkType: z.enum(CHECK_TYPES),
     temperatureUnit: z.enum(TEMPERATURE_UNITS),
     systems: z.array(dailyCheckSystemSchema).min(1, "No systems are configured"),
+    recorderInitials: recorderInitialsField,
   })
   .superRefine((values, ctx) => {
     values.systems.forEach((system, index) => {

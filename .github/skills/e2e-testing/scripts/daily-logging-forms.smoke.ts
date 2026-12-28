@@ -38,6 +38,8 @@ import {
   logSingleFeeding,
   selectBatchScope,
   gotoHydrated,
+  healthRow,
+  reviewRemainingHealthRows,
 } from "./helpers";
 
 test.describe("ISeaU patient classification", () => {
@@ -67,9 +69,9 @@ test.describe("ISeaU patient classification", () => {
       [0, 1, 2], [1, 10, 2], [1, 1, 1], [2, 90, 2], [2, 1, 1], [3, 1, 1],
     ]) {
       observationIds.push(Number(dbQuery(`insert into core.health_observations
-        (animal_id, tank_id, observed_at, severity, notes, recorded_by, data_source)
+        (animal_id, tank_id, observed_at, severity, notes, recorded_by)
         values (${animalIds[patient]}, ${tankId}, statement_timestamp() - interval '${days} days',
-          ${severity}, ${sqlLiteral(tag)}, ${Number(prerequisites.profile_id)}, 'import')
+          ${severity}, ${sqlLiteral(tag)}, ${Number(prerequisites.profile_id)})
         returning id`)[0].id));
     }
   });
@@ -244,7 +246,14 @@ test.describe("e2e smoke", () => {
     });
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("requestfailed", (request) => {
-      if (!isAbortedRscPrefetch(request)) failedRequests.push(request.url());
+      // Forms abort their existing-entries lookup on unmount, so switching tabs cancels it.
+      const abortedEntryLookup =
+        request.method() === "GET" &&
+        request.failure()?.errorText === "net::ERR_ABORTED" &&
+        new URL(request.url()).pathname.startsWith("/rest/v1/v_history_");
+      if (!isAbortedRscPrefetch(request) && !abortedEntryLookup) {
+        failedRequests.push(request.url());
+      }
     });
     page.on("response", (response) => {
       if (response.status() >= 400) {
@@ -254,7 +263,7 @@ test.describe("e2e smoke", () => {
 
     await login(page);
     const operationSelect = page.getByRole("combobox", { name: "Operation" });
-    await page.goto("/protected/daily-operations");
+    await gotoHydrated(page, "/protected/daily-operations");
     await expect(operationSelect).toHaveValue("daily-check");
     await page.goto("/protected/daily-operations?type=daily-check&check=PM");
     await expect(page.locator("form")).toBeVisible();
@@ -418,22 +427,31 @@ test.describe("e2e smoke", () => {
     const stoppedName = systemNames.find((name) => name !== "Graham");
     expect(stoppedName).toBeDefined();
     await page.getByRole("checkbox", { name: `${stoppedName} water running` }).uncheck();
+    const grahamSump = page.getByRole("checkbox", { name: "Graham sump level checked" });
+    await expect(grahamSump).not.toBeChecked();
+    await grahamSump.check();
+    const initials = page.getByLabel("Your initials (optional)");
+    await initials.fill("CdJ");
     await page.getByRole("button", { name: `Save ${systemCount} checks` }).click();
     await expectSavedInPlace(page, "daily-check", "Daily check saved.");
     await expect(page.getByLabel("Graham notes")).toHaveValue("");
+    await expect(initials).toHaveValue("");
 
     const rows = dbQuery(`
       select sys.name, dc.system_id, dc.check_type, dc.water_running,
-        dc.temperature, dc.checked_at
+        dc.temperature, dc.checked_at, dc.sump_level_checked, dc.recorder_initials
       from core.daily_checks as dc
       join core.systems as sys on sys.id = dc.system_id
       where dc.notes = '${RUN_TAG} AM check'
     `);
     expect(rows).toHaveLength(systemCount);
+    expect(rows.every((row) => row.recorder_initials === "CdJ")).toBe(true);
     expect(new Set(rows.map((row) => row.checked_at)).size).toBe(1);
     const check = rows.find((row) => Number(row.system_id) === grahamSystemId);
     expect(check?.check_type).toBe("AM");
     expect(check?.water_running).toBe(true);
+    expect(rows.filter((row) => row.sump_level_checked === true).map((row) => row.name)).toEqual(["Graham"]);
+    expect(rows.filter((row) => row.sump_level_checked === false)).toHaveLength(systemCount - 1);
     expect(Number(check?.temperature)).toBe(12.5);
     expect(localDateOf(String(check?.checked_at))).toBe(todayDateString());
     expect(rows.filter((row) => row.water_running === false).map((row) => row.name)).toEqual([
@@ -449,15 +467,46 @@ test.describe("e2e smoke", () => {
       "aria-pressed",
       "true",
     );
+    await expect(grahamSump).not.toBeChecked();
     await fillDailyCheckRound(page, { notes: `${RUN_TAG} AM check again` });
     await page.getByRole("button", { name: `Save ${systemCount} checks` }).click();
     await expectSavedInPlace(page, "daily-check", "Daily check saved.");
-    const secondRows = dbQuery(`select id, check_type from core.daily_checks
+    const secondRows = dbQuery(`select id, check_type, recorder_initials from core.daily_checks
       where notes = ${sqlLiteral(`${RUN_TAG} AM check again`)}`);
     expect(secondRows).toHaveLength(systemCount);
-    expect(secondRows.every((row) => row.check_type === "AM")).toBe(true);
+    expect(secondRows.every((row) => row.check_type === "AM" && row.recorder_initials === null)).toBe(true);
     expect(dbQuery(`select id from core.daily_checks
       where notes = ${sqlLiteral(`${RUN_TAG} AM check`)}`)).toHaveLength(systemCount);
+  });
+
+  test("PM round saves its own sump checklist", async ({ page }) => {
+    await login(page);
+    await gotoHydrated(page, "/protected/daily-operations?type=daily-check&check=PM");
+    const notes = `${RUN_TAG} PM sump`;
+    const count = await fillDailyCheckRound(page, { notes });
+    await page.getByLabel("Date").fill(daysAgoDateString(3));
+    await page.getByRole("checkbox", { name: "Nursery sump level checked" }).check();
+    await page.getByRole("button", { name: `Save ${count} checks` }).click();
+    await expectSavedInPlace(page, "daily-check", "Daily check saved.");
+    const rows = dbQuery(`select s.name, dc.check_type, dc.sump_level_checked
+      from core.daily_checks dc join core.systems s on s.id = dc.system_id
+      where dc.notes = ${sqlLiteral(notes)}`);
+    expect(rows).toHaveLength(count);
+    expect(rows.every((row) => row.check_type === "PM" && row.sump_level_checked === (row.name === "Nursery"))).toBe(true);
+  });
+
+  test("maintenance rejects initials with non-letters and saves nothing", async ({ page }) => {
+    const notes = `${RUN_TAG} invalid initials`;
+    await login(page);
+    await gotoHydrated(page, "/protected/daily-operations?type=maintenance-log");
+    await page.getByLabel("System", { exact: true }).selectOption(String(grahamSystemId));
+    await page.getByLabel("Sump flush").check();
+    await page.getByLabel("Notes").fill(notes);
+    await page.getByLabel("Your initials (optional)").fill("C.J");
+    await page.getByRole("button", { name: "Save maintenance log" }).click();
+    await expect(page.getByText("Use letters only, like IN or CdJ", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Your initials (optional)")).toHaveValue("C.J");
+    expect(dbQuery(`select id from core.maintenance_logs where notes = ${sqlLiteral(notes)}`)).toHaveLength(0);
   });
 
   test("daily check blocks the round until every system has a temperature", async ({ page }) => {
@@ -678,64 +727,99 @@ test.describe("e2e smoke", () => {
     expect(localDateOf(String(addition.added_at))).toBe(todayDateString());
   });
 
-  test("health observation requires a severity selection", async ({
+  test("health observation saves only after every animal is reviewed, in one request", async ({
     page,
   }) => {
+    const tag = `${RUN_TAG} health obs reviewed`;
     await login(page);
     await gotoHydrated(
       page,
       `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
     );
-    await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
-    const severity = page.getByRole("radiogroup", { name: /severity/i });
+    const periodGroup = page.getByRole("group", { name: "Observation period" });
+    const am = periodGroup.getByRole("button", { name: "AM", exact: true });
+    const pm = periodGroup.getByRole("button", { name: "PM", exact: true });
+    await expect(am).toHaveAttribute("aria-pressed", "true");
+    await expect(pm).toHaveAttribute("aria-pressed", "false");
+    const row = healthRow(page, starAnimalId);
+    const severity = row.getByRole("radiogroup", { name: /severity/i });
     await expect(severity.getByRole("radio")).toHaveCount(5);
     for (const score of [1, 2, 3, 4, 5]) {
       await expect(severity.getByRole("radio", { name: String(score), exact: true })).not.toBeChecked();
     }
-    await page.getByLabel("Lesion").check();
-    await page.getByLabel("Notes").fill(`${RUN_TAG} health obs blocked`);
-    await page.getByRole("button", { name: "Save observation" }).click();
-    // Client-side zod validation should block the insert and keep us on the form.
-    await expect(page.getByText("Enter a severity score")).toBeVisible();
-    await expect(page).toHaveURL(
-      /\/protected\/daily-operations\?type=health-observation/,
-    );
+    const save = page.getByRole("button", { name: /^Save \d+ observations?$/ });
+    await expect(save).toBeDisabled();
 
-    expect(
-      dbQuery(
-        `select id from core.health_observations where notes = ${sqlLiteral(`${RUN_TAG} health obs blocked`)}`,
-      ),
-    ).toHaveLength(0);
+    // Mark remaining healthy skips a row with issues but no severity.
+    await row.getByLabel("Lesion").check();
+    await row.getByLabel("Notes").fill(tag);
+    await reviewRemainingHealthRows(page, tag);
+    await expect(row.getByText("Unreviewed")).toBeVisible();
+    await expect(page.getByText("Review 1 more animal to save.")).toBeVisible();
+    await expect(save).toBeDisabled();
+    expect(dbQuery(
+      `select id from core.health_observations where notes like ${sqlLiteral(`${tag}%`)}`,
+    )).toHaveLength(0);
+
+    await severity.getByRole("radio", { name: "3", exact: true }).locator("..").click();
+    await expect(save).toBeEnabled();
+    await pm.click();
+    const rosterSize = await page.locator('input[id^="health-observation-"][id$="-notes"]').count();
+    const posts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes("/rest/v1/health_observations")) {
+        posts.push(request.url());
+      }
+    });
+    await save.click();
+    await expectSavedInPlace(page, "health-observation", `Saved ${rosterSize} health observation${rosterSize === 1 ? "" : "s"}.`);
+    expect(posts).toHaveLength(1);
+    await expect(am).toHaveAttribute("aria-pressed", "true");
+    await expect(pm).toHaveAttribute("aria-pressed", "false");
+
+    const rows = dbQuery(`
+      select animal_id, severity, observed_at, observation_period, to_json(issues) as issues
+      from core.health_observations
+      where notes like ${sqlLiteral(`${tag}%`)}
+    `);
+    expect(rows).toHaveLength(rosterSize);
+    expect(new Set(rows.map((saved) => String(saved.observed_at))).size).toBe(1);
+    expect(new Set(rows.map((saved) => saved.observation_period))).toEqual(new Set(["PM"]));
+    const target = rows.find((saved) => Number(saved.animal_id) === starAnimalId);
+    expect(Number(target?.severity)).toBe(3);
+    expect(target?.issues).toEqual(["lesion"]);
+    for (const other of rows.filter((saved) => Number(saved.animal_id) !== starAnimalId)) {
+      expect(Number(other.severity)).toBe(1);
+      expect(other.issues).toEqual([]);
+    }
   });
 
   test("health observation requires an arm-curling percentage", async ({ page }) => {
+    const tag = `${RUN_TAG} arm curl percentage required`;
     await login(page);
     await gotoHydrated(
       page,
       `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
     );
-    await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
-    await page.getByRole("radiogroup", { name: /severity/i })
+    const row = healthRow(page, starAnimalId);
+    const armCurling = row.getByLabel("Arm curling", { exact: true });
+    const percentage = row.getByLabel(/Arms curling/);
+    await row.getByRole("radiogroup", { name: /severity/i })
       .getByRole("radio", { name: "2", exact: true }).locator("..").click();
-    await page.getByLabel("Arm curling").check();
-    await page.getByLabel("Notes").fill(`${RUN_TAG} arm curl percentage required`);
-    const percentages = page.getByRole("radiogroup", { name: /Percentage of arms curling/ });
-    await expect(percentages.getByRole("radio")).toHaveCount(5);
-    for (const percentage of ["10%", "25%", "50%", "75%", "100%"]) {
-      await expect(percentages.getByRole("radio", { name: percentage, exact: true })).not.toBeChecked();
-    }
-    await percentages.getByRole("radio", { name: "25%", exact: true }).locator("..").click();
-    await percentages.getByRole("radio", { name: "75%", exact: true }).locator("..").click();
-    await expect(percentages.getByRole("radio", { name: "25%", exact: true })).not.toBeChecked();
-    await expect(percentages.getByRole("radio", { name: "75%", exact: true })).toBeChecked();
-    await page.getByLabel("Arm curling").uncheck();
-    await expect(percentages).toHaveCount(0);
-    await page.getByLabel("Arm curling").check();
-    await expect(percentages.getByRole("radio", { name: "75%", exact: true })).not.toBeChecked();
-    await page.getByRole("button", { name: "Save observation" }).click();
-    await expect(page.getByText("Select the percentage of arms curling")).toBeVisible();
+    await armCurling.check();
+    await row.getByLabel("Notes").fill(tag);
+    await reviewRemainingHealthRows(page, tag);
+    await expect(percentage).toHaveValue("");
+    await expect(percentage.locator("option")).toHaveText(["Select…", "10%", "25%", "50%", "75%", "100%"]);
+    await percentage.selectOption("75");
+    await armCurling.uncheck();
+    await expect(percentage).toHaveCount(0);
+    await armCurling.check();
+    await expect(percentage).toHaveValue("");
+    await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+    await expect(row.getByText("Select the percentage of arms curling")).toBeVisible();
     expect(dbQuery(
-      `select id from core.health_observations where notes = ${sqlLiteral(`${RUN_TAG} arm curl percentage required`)}`,
+      `select id from core.health_observations where notes like ${sqlLiteral(`${tag}%`)}`,
     )).toHaveLength(0);
   });
 
@@ -749,25 +833,25 @@ test.describe("e2e smoke", () => {
     ).toBeVisible();
     await expect(page.locator('input[type="file"]')).toHaveCount(0);
     await page.getByLabel("System", { exact: true }).selectOption(String(starSystemId));
-    await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
-    const severity = page.getByRole("radiogroup", { name: /severity/i });
+    const row = healthRow(page, starAnimalId);
+    const severity = row.getByRole("radiogroup", { name: /severity/i });
     await severity.getByRole("radio", { name: "1", exact: true }).locator("..").click();
     await severity.getByRole("radio", { name: "3", exact: true }).locator("..").click();
     await expect(severity.getByRole("radio", { name: "1", exact: true })).not.toBeChecked();
     await expect(severity.getByRole("radio", { name: "3", exact: true })).toBeChecked();
-    await page.getByLabel("Lesion").check();
-    await page.getByLabel("Arm curling").check();
-    await page.getByRole("radiogroup", { name: /Percentage of arms curling/ })
-      .getByRole("radio", { name: "50%", exact: true }).locator("..").click();
-    await page.getByLabel("Notes").fill(`${RUN_TAG} health obs without photo`);
-    await page.getByRole("button", { name: "Save observation" }).click();
-    await expectSavedInPlace(page, "health-observation", "Health observation saved.");
-    await expect(page.getByLabel("Notes")).toHaveValue("");
+    await row.getByLabel("Lesion").check();
+    await row.getByLabel("Arm curling", { exact: true }).check();
+    await row.getByLabel(/Arms curling/).selectOption("50");
+    await row.getByLabel("Notes").fill(`${RUN_TAG} health obs without photo`);
+    await reviewRemainingHealthRows(page, `${RUN_TAG} health obs without photo`);
+    await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+    await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
+    await expect(row.getByLabel("Notes")).toHaveValue("");
+    await expect(row.getByText("Unreviewed")).toBeVisible();
     await expect(page.getByLabel("System", { exact: true })).toHaveValue(String(starSystemId));
-    await expect(page.getByLabel("Animal", { exact: true })).toHaveValue("");
 
     const observations = dbQuery(`
-      select id, animal_id, severity, has_photo, observed_at, arm_curling_percent, to_json(issues) as issues
+      select id, animal_id, severity, has_photo, observed_at, observation_period, arm_curling_percent, to_json(issues) as issues
       from core.health_observations
       where notes = '${RUN_TAG} health obs without photo'
     `);
@@ -775,6 +859,7 @@ test.describe("e2e smoke", () => {
     const observation = observations[0];
     expect(Number(observation.animal_id)).toBe(starAnimalId);
     expect(Number(observation.severity)).toBe(3);
+    expect(observation.observation_period).toBe("AM");
     expect(observation.has_photo).toBe(false);
     expect(observation.issues).toEqual(["lesion", "arm_curling"]);
     expect(Number(observation.arm_curling_percent)).toBe(50);
@@ -803,33 +888,34 @@ test.describe("e2e smoke", () => {
       page,
       `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
     );
-    const severity = page.getByRole("radiogroup", { name: /severity/i });
-    const spinesFound = page.getByLabel("Spines found");
+    const row = healthRow(page, starAnimalId);
+    const severity = row.getByRole("radiogroup", { name: /severity/i });
+    const spinesFound = row.getByLabel("Spines found");
 
-    await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
     await severity.getByRole("radio", { name: "2", exact: true }).locator("..").click();
     await expect(spinesFound).toHaveCount(0);
-    await page.getByLabel("Spine drop").check();
+    await row.getByLabel("Spine drop").check();
     await expect(spinesFound).toBeVisible();
-    await expect(page.getByText("Leave blank if unknown.")).toBeVisible();
+    await expect(spinesFound).toHaveAttribute("placeholder", "Unknown");
     await spinesFound.fill("5");
-    await page.getByLabel("Spine drop").uncheck();
+    await row.getByLabel("Spine drop").uncheck();
     await expect(spinesFound).toHaveCount(0);
-    await page.getByLabel("Spine drop").check();
+    await row.getByLabel("Spine drop").check();
     await expect(spinesFound).toHaveValue("");
     await spinesFound.fill("3");
-    await page.getByLabel("Balding").check();
-    await page.getByLabel("Notes").fill(`${RUN_TAG} health obs spines counted`);
-    await page.getByRole("button", { name: "Save observation" }).click();
-    await expectSavedInPlace(page, "health-observation", "Health observation saved.");
+    await row.getByLabel("Balding").check();
+    await row.getByLabel("Notes").fill(`${RUN_TAG} health obs spines counted`);
+    await reviewRemainingHealthRows(page, `${RUN_TAG} health obs spines counted`);
+    await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+    await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
     await expect(spinesFound).toHaveCount(0);
 
-    await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
     await severity.getByRole("radio", { name: "2", exact: true }).locator("..").click();
-    await page.getByLabel("Spine drop").check();
-    await page.getByLabel("Notes").fill(`${RUN_TAG} health obs spines blank`);
-    await page.getByRole("button", { name: "Save observation" }).click();
-    await expectSavedInPlace(page, "health-observation", "Health observation saved.");
+    await row.getByLabel("Spine drop").check();
+    await row.getByLabel("Notes").fill(`${RUN_TAG} health obs spines blank`);
+    await reviewRemainingHealthRows(page, `${RUN_TAG} health obs spines blank`);
+    await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+    await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
 
     const rows = dbQuery(`
       select notes, spine_count, to_json(issues) as issues
@@ -1026,11 +1112,12 @@ test.describe("e2e smoke", () => {
     );
     await expectDefaultDateAndTime(page);
     await page.getByLabel("Time").fill(PICKED_TIME);
-    await page.getByLabel("Animal", { exact: true }).selectOption(String(starAnimalId));
-    await page.getByRole("radiogroup", { name: /severity/i }).getByRole("radio", { name: "2", exact: true }).locator("..").click();
-    await page.getByLabel("Notes").fill(`${RUN_TAG} health obs picked time`);
-    await page.getByRole("button", { name: "Save observation" }).click();
-    await expectSavedInPlace(page, "health-observation", "Health observation saved.");
+    const row = healthRow(page, starAnimalId);
+    await row.getByRole("radiogroup", { name: /severity/i }).getByRole("radio", { name: "2", exact: true }).locator("..").click();
+    await row.getByLabel("Notes").fill(`${RUN_TAG} health obs picked time`);
+    await reviewRemainingHealthRows(page, `${RUN_TAG} health obs picked time`);
+    await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+    await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
     await expectDefaultDateAndTime(page);
 
     const rows = dbQuery(`
@@ -1368,14 +1455,18 @@ test.describe("P1 database-owned systems and Chemical addition quick picks", () 
   test.skip(!ADMIN_PASSWORD, "E2E_TEST_ADMIN_PASSWORD not set");
 
   const tag = `${RUN_TAG} P1 chemical`;
-  let systems: { id: number; name: string }[] = [];
+  let systems: { id: number; name: string; hasActiveAnimals: boolean }[] = [];
   let grahamSystemId: number;
   let cBalanceCatalogId: number;
   let referencedAdditionId: number;
 
   test.beforeAll(() => {
-    systems = dbQuery(`select id, name from core.systems order by name, id`).map(
-      (row) => ({ id: Number(row.id), name: String(row.name) }),
+    systems = dbQuery(`select s.id, s.name, exists (
+      select 1 from core.animals a join core.tanks t on t.id = a.tank_id
+      where t.system_id = s.id and a.status = 'active'
+    ) as has_active_animals
+    from core.systems s order by s.daily_operations_order nulls last, s.name, s.id`).map(
+      (row) => ({ id: Number(row.id), name: String(row.name), hasActiveAnimals: row.has_active_animals === true }),
     );
     grahamSystemId = systems.find((system) => system.name === "Graham")?.id ?? 0;
     cBalanceCatalogId = Number(
@@ -1402,22 +1493,21 @@ test.describe("P1 database-owned systems and Chemical addition quick picks", () 
     ]);
   });
 
-  test("authenticated System selectors match database name/ID order with no display_order column", async ({
+  test("Daily Operations uses the configured system order and preserves picker eligibility", async ({
     page,
   }) => {
-    expect(
-      dbQuery(`select column_name
-        from information_schema.columns
-        where table_schema = 'core'
-          and table_name = 'systems'
-          and column_name = 'display_order'`),
-    ).toHaveLength(0);
+    expect(systems.slice(0, 9).map(({ name }) => name)).toEqual([
+      "Header", "Nursery", "Indoor Quarantine", "Wholey", "Graham", "Larval",
+      "Yum Yum", "Snack Shack", "Outdoor Quarantine",
+    ]);
+    expect(systems.slice(9).map(({ name }) => name)).toContain("Micro-Algae");
 
     await login(page);
     for (const type of [
       "water-quality",
       "chemical-addition",
       "maintenance-log",
+      "health-observation",
     ]) {
       await page.goto(`/protected/daily-operations?type=${type}`);
       const options = await page
@@ -1429,7 +1519,9 @@ test.describe("P1 database-owned systems and Chemical addition quick picks", () 
             name: item.textContent?.trim() ?? "",
           })),
         );
-      expect(options).toEqual(systems);
+      expect(options).toEqual(systems
+        .filter((system) => type !== "health-observation" || system.hasActiveAnimals)
+        .map(({ id, name }) => ({ id, name })));
     }
 
     // Daily check has no selector: it lists one row per system in the same order.

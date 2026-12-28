@@ -1,5 +1,11 @@
 import { pacificDateKey } from "@/lib/pacific-date-time";
 import { HEALTH_ISSUE_LABELS, type HealthIssueType } from "@/lib/config/reference-data";
+import {
+  deriveSystemActivities,
+  latestTimestamp,
+  toActivityScheduleRow,
+  type SystemActivityStatuses,
+} from "@/lib/systems/activity-schedule";
 import { deriveSystemFeeding, toFeedingScheduleRow } from "@/lib/systems/feeding-schedule";
 
 import type { HomeDashboardSourceData } from "./data";
@@ -15,7 +21,10 @@ export type SystemAgendaStatus = {
   feedingDueScopes: string[];
   testedThisWeek: boolean;
   requiresWeeklyWaterQuality: boolean;
+  activities: SystemActivityStatuses;
 };
+
+export type OutstandingItem = { label: string; href: string };
 
 type HealthObservationEntry = {
   id: number;
@@ -25,16 +34,27 @@ type HealthObservationEntry = {
   observedAt: string;
 };
 
-function outstandingItems(status: SystemAgendaStatus) {
-  const items: string[] = [];
-  if (!status.amDone) items.push("AM check");
-  if (!status.pmDone) items.push("PM check");
+function outstandingItems(status: SystemAgendaStatus): OutstandingItem[] {
+  const href = (type: string, extra = "") =>
+    `/protected/daily-operations?type=${type}&system=${status.id}${extra}`;
+  const items: OutstandingItem[] = [];
+  if (!status.amDone) items.push({ label: "AM check", href: href("daily-check", "&check=AM") });
+  if (!status.pmDone) items.push({ label: "PM check", href: href("daily-check", "&check=PM") });
   if (status.feedingDue) {
-    items.push(
-      status.feedingDueScopes.length > 0 ? `Feeding (${status.feedingDueScopes.join(", ")})` : "Feeding",
-    );
+    items.push({
+      label: status.feedingDueScopes.length > 0 ? `Feeding (${status.feedingDueScopes.join(", ")})` : "Feeding",
+      href: href("feeding"),
+    });
   }
-  if (status.requiresWeeklyWaterQuality && !status.testedThisWeek) items.push("Water quality");
+  // A configured weekday replaces the older weekly requirement for that system.
+  const water = status.activities.waterQuality;
+  if (water ? water.overdueSince !== null || water.dueToday : status.requiresWeeklyWaterQuality && !status.testedThisWeek) {
+    items.push({ label: water?.overdueSince ? "Water quality overdue" : "Water quality", href: href("water-quality") });
+  }
+  const filter = status.activities.filterSwap;
+  if (filter && (filter.overdueSince !== null || filter.dueToday)) {
+    items.push({ label: filter.overdueSince ? "Filter swap overdue" : "Filter swap", href: href("maintenance-log") });
+  }
   return items;
 }
 
@@ -84,6 +104,18 @@ export function deriveHomeDashboard(
     ...(feedingBySystem.get(system.id) ?? { feedingDue: false, feedingDueScopes: [] }),
     testedThisWeek: testedThisWeekSystems.has(system.id),
     requiresWeeklyWaterQuality: system.requires_weekly_water_quality,
+    activities: deriveSystemActivities({
+      schedules: source.activitySchedules
+        .filter((row) => row.system_id === system.id)
+        .map((row) => toActivityScheduleRow(row)),
+      lastTestedAt: latestTimestamp(
+        source.waterQualityReadings.filter((reading) => reading.system_id === system.id).map((reading) => reading.tested_at),
+      ),
+      lastSwapAt: latestTimestamp(
+        source.filterChanges.filter((log) => log.system_id === system.id).map((log) => log.performed_at),
+      ),
+      now,
+    }),
   }));
   const statusesWithOutstanding = systemStatuses.map((status) => ({
     ...status,

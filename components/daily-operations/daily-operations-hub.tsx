@@ -8,6 +8,7 @@ import { CHECK_TYPES } from "@/lib/config/reference-data";
 import { LOG_TYPES, renderLogForm, type LogTypeId, type SharedFormData } from "./log-types";
 
 const BATCH_LOG_TYPES: ReadonlySet<LogTypeId> = new Set(["feeding", "star-treatment"]);
+const SERVER_REFRESH_LOG_TYPES: ReadonlySet<LogTypeId> = new Set(["feeding", "daily-check"]);
 
 export function DailyOperationsHub(data: SharedFormData) {
   const router = useRouter();
@@ -47,7 +48,14 @@ export function DailyOperationsHub(data: SharedFormData) {
             value={active}
             icon={ActiveIcon && <ActiveIcon className="size-4" />}
             options={availableLogTypes.map((type) => ({ value: type.id, label: type.label }))}
-            onChange={(value) => router.push(hrefForType(value), { scroll: false })}
+            onChange={(value) => {
+              // Forms read data loaded with the page; these tabs re-fetch it on entry.
+              if (SERVER_REFRESH_LOG_TYPES.has(value)) {
+                router.push(hrefForType(value), { scroll: false });
+              } else {
+                window.history.pushState(null, "", hrefForType(value));
+              }
+            }}
             className="filter-grid__wide"
           />
         </div>

@@ -61,9 +61,25 @@ jobs:
   checks:
     needs: staging-gate
     if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/ci.yml
-    with:
-      release_target: ${{ inputs.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      # main CI already ran verify, both builds, and the full E2E suite on both runtimes
+      # for this exact commit; the deploy job still rebuilds and rescans for its target.
+      - name: Require a successful main CI run of this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_url=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].html_url // empty')
+          if [ -z "$run_url" ]; then
+            echo "::error::No successful main CI run for ${GITHUB_SHA:0:7}. Wait for it to pass (or re-run it), then release."
+            exit 1
+          fi
+          echo "main CI passed for ${GITHUB_SHA:0:7}: $run_url"
 
   deploy:
     needs: checks

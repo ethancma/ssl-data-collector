@@ -2,7 +2,6 @@
 
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -21,6 +20,7 @@ import {
   useExistingEntries,
 } from "@/components/daily-operations/existing-entries-notice";
 import { FieldError } from "@/components/forms/field-error";
+import { InitialsField } from "@/components/forms/initials-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   getPacificDateString,
@@ -76,7 +76,6 @@ export function ChemicalAdditionForm({
   catalogLoadError?: string;
   defaultSystemId?: string;
 }) {
-  const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const defaultCatalog = catalogs[0] ?? null;
@@ -94,6 +93,7 @@ export function ChemicalAdditionForm({
     amount: "",
     unit: defaultSelection.unit,
     reason: "",
+    recorderInitials: "",
   });
 
   const {
@@ -155,6 +155,7 @@ export function ChemicalAdditionForm({
       amount: Number(values.amount),
       unit: values.unit.trim(),
       reason: nullIfBlank(values.reason),
+      recorder_initials: nullIfBlank(values.recorderInitials),
     });
     if (error) {
       setServerError(error.message);
@@ -163,7 +164,6 @@ export function ChemicalAdditionForm({
     reset(freshValues());
     setSaved(true);
     existing.refresh();
-    router.refresh();
   };
 
   return (
@@ -311,6 +311,12 @@ export function ChemicalAdditionForm({
               message={errors.reason?.message}
             />
           </div>
+
+          <InitialsField
+            idPrefix="chemical-addition"
+            registration={register("recorderInitials")}
+            error={errors.recorderInitials?.message}
+          />
 
           <FieldError message={serverError ?? undefined} />
           {saved && (

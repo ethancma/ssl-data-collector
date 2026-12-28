@@ -22,6 +22,7 @@ import {
 } from "@/components/daily-operations/existing-entries-notice";
 import { matchingEntries, recordedMark } from "@/lib/daily-operations/existing-entries";
 import { FieldError } from "@/components/forms/field-error";
+import { InitialsField } from "@/components/forms/initials-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   BatchScopeFields,
@@ -95,6 +96,7 @@ export function FeedingLogForm({
       time: true,
       amount: true,
       notes: true,
+      recorderInitials: true,
     })
     .extend({
       catalogId: z
@@ -114,6 +116,7 @@ export function FeedingLogForm({
     catalogId: catalogs[0] ? String(catalogs[0].id) : "",
     amount: "",
     notes: "",
+    recorderInitials: "",
   });
 
   const {
@@ -178,6 +181,7 @@ export function FeedingLogForm({
           p_food_catalog_id: selectedFood.id,
           p_amount_value: hasAmount ? Number(values.amount.trim()) : null,
           p_notes: nullIfBlank(values.notes),
+          p_recorder_initials: nullIfBlank(values.recorderInitials),
         }),
       FEEDING_SCOPE_TEXT.nounPlural,
     );
@@ -319,6 +323,12 @@ export function FeedingLogForm({
             />
             <FieldError id="feeding-notes-error" message={errors.notes?.message} />
           </div>
+
+          <InitialsField
+            idPrefix="feeding"
+            registration={register("recorderInitials")}
+            error={errors.recorderInitials?.message}
+          />
 
           <FieldError role="alert" message={serverError ?? undefined} />
 

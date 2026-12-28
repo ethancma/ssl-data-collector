@@ -18,7 +18,6 @@ const row = (overrides: Partial<HistoryRow>): HistoryRow => ({
   animal_name: null,
   recorded_by: 7,
   recorded_by_name: "Ana",
-  data_source: "live",
   entered_at: "2026-06-01T15:16:00Z",
   notes: null,
   ...overrides,
@@ -33,6 +32,20 @@ test("matching requires every set key and ignores unset ones", () => {
   assert.deepEqual(matchingEntries(rows, { checkType: "AM" }).map((r) => r.id), [1, 3]);
   assert.deepEqual(matchingEntries(rows, { systemId: 1, checkType: "AM" }).map((r) => r.id), [1]);
   assert.deepEqual(matchingEntries(rows, {}).map((r) => r.id), [1, 2, 3]);
+});
+
+test("health observations match their period, and older rows without one match neither", () => {
+  const rows = [
+    row({ id: 1, dataset: "health_observation", animal_id: 4, observation_period: "AM" }),
+    row({ id: 2, dataset: "health_observation", animal_id: 4, observation_period: "PM" }),
+    row({ id: 3, dataset: "health_observation", animal_id: 4, observation_period: null }),
+  ];
+  assert.deepEqual(matchingEntries(rows, { animalId: 4, observationPeriod: "AM" }).map((r) => r.id), [1]);
+  assert.deepEqual(matchingEntries(rows, { animalId: 4, observationPeriod: "PM" }).map((r) => r.id), [2]);
+  assert.equal(
+    describeEntry(rows[1]),
+    "8:15 AM by Ana: PM, Rack A",
+  );
 });
 
 test("catalog names match regardless of case, spacing, and separators", () => {
@@ -92,7 +105,7 @@ function noticeClient(respond: (url: URL) => Response) {
 test("notice requests filter scope and type in the database and omit unused columns", async () => {
   const cases: { dataset: HistoryRow["dataset"]; match: EntryMatch; filters: Record<string, string> }[] = [
     { dataset: "daily_check", match: { systemIds: [1, 3], checkType: "PM" }, filters: { system_id: "in.(1,3)", check_type: "eq.PM" } },
-    { dataset: "health_observation", match: { animalId: 7 }, filters: { animal_id: "eq.7" } },
+    { dataset: "health_observation", match: { animalIds: [7], observationPeriod: "PM" }, filters: { animal_id: "in.(7)", observation_period: "eq.PM" } },
     { dataset: "feeding", match: { animalIds: [7, 9] }, filters: { animal_id: "in.(7,9)" } },
     { dataset: "chemical_addition", match: { systemId: 2, chemicalName: "Kalk- Wasser" }, filters: { system_id: "eq.2", chemical_name_key: "eq.kalkwasser" } },
     { dataset: "star_treatment", match: { animalIds: [7], treatmentType: "Reef Dip" }, filters: { animal_id: "in.(7)", treatment_type_key: "eq.reefdip" } },
@@ -108,7 +121,7 @@ test("notice requests filter scope and type in the database and omit unused colu
     assert.equal(params.get("order"), "occurred_at.desc,id.desc");
     const columns = params.get("select")?.split(",") ?? [];
     assert.ok(columns.includes("recorded_by_name"));
-    assert.ok(!columns.some((column) => ["*", "notes", "entered_at", "data_source", "out_of_range", "issues"].includes(column)));
+    assert.ok(!columns.some((column) => ["*", "notes", "entered_at", "out_of_range", "issues"].includes(column)));
   }
 });
 

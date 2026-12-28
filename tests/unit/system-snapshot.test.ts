@@ -25,6 +25,7 @@ const base = (overrides: Partial<SystemSnapshotInput> = {}): SystemSnapshotInput
   latestWater: null,
   lastFedAt: null,
   feeding: null,
+  activities: { waterQuality: null, filterSwap: null },
   targets: [],
   ...overrides,
 });
@@ -135,4 +136,21 @@ test("an overdue feeding is a watch item and a next due date is labelled", () =>
 
   const none = deriveSystemSnapshot(base());
   assert.deepEqual([none.nextFeedingDue, none.nextFeedingText, none.feedingOverdue], [null, null, false]);
+});
+
+test("overdue water quality and filter swaps are worth a look; due today is only a chip", () => {
+  const overdue = deriveSystemSnapshot(
+    base({
+      activities: {
+        waterQuality: { dueToday: false, nextDueDate: "2026-10-19", overdueSince: "2026-10-12" },
+        filterSwap: { dueToday: true, nextDueDate: "2026-10-13", overdueSince: null },
+      },
+    }),
+  );
+  assert.equal(overdue.status, "watch");
+  assert.deepEqual(overdue.concerns.map((concern) => concern.text), ["Water quality test overdue since Mon, Oct 12"]);
+  assert.deepEqual(overdue.activityChips, [
+    { label: "Water quality test overdue", overdue: true },
+    { label: "Filter swap due today", overdue: false },
+  ]);
 });

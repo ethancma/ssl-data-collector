@@ -155,9 +155,7 @@ erDiagram
 - `water_quality_readings` — id, system_id, tested_at (the actual test date — weekly
   cadence, not daily), recorded_by, ph, ph_source (manual|apex_probe), magnesium,
   ammonia, alkalinity, calcium, phosphate, salinity, nitrate (ppm), nitrite (ppb), notes,
-  `data_source` (live|import|
-  paper_backfill), entered_at (defaults to now(), distinct from `tested_at` for
-  backfilled rows)
+  entered_at (defaults to now(), distinct from `tested_at` for backdated rows)
 - `water_quality_target_ranges` — id, optional system_id, fixed parameter key, optional
   inclusive min/max bounds. A system row overrides the lab-wide row; Admins and Technicians
   manage ranges, and no numeric ranges are seeded.
@@ -165,11 +163,20 @@ erDiagram
   optional `size_liters`, `weekdays smallint[]` (ISO 1 = Monday to 7 = Sunday; non-empty,
   no duplicates). A row with neither position nor size is the system schedule; the other
   rows override it for tanks whose names match. Tank names carry the group, e.g.
-  `Lower-14.6L`, `Upper-30L`, `Left-90L`, or just `200L`; `parseTankName` reads the
-  position prefix and the size from the name only (`tanks.size_liters` is not used). The
+  `Lower 14.6L`, `Upper 30L`, `Left 90L`, or just `200L`; `parseTankName` reads the
+  position prefix and the size from the name only (older dashed names still parse) (`tanks.size_liters` is not used). The
   most specific row wins: position + size, then position, then size, then the system row.
   Admins and Technicians manage schedules in Settings; Volunteers and Viewers read only.
   No cadences are seeded; a system without a row shows no feeding due.
+- `system_activity_schedules` — id, system_id, `activity` (water_quality|filter_change),
+  `weekdays smallint[]` (same rules as feeding), one row per system and activity. Each
+  scheduled day is due until a water-quality reading (water quality) or a `filter_change`
+  maintenance log (filter swaps) lands that day; a missed day stays overdue until any
+  later entry (looking back 28 days). Days
+  before the row's last update never count as missed. Edited with feeding in Settings >
+  System schedules; same RLS as `feeding_schedules`. The system picker follows Daily
+  Operations order, with unranked systems last. Systems with no water-quality row keep
+  the older `requires_weekly_water_quality` check on Home.
   `lib/systems/feeding-schedule.ts` derives due today, next due, and overdue in Pacific
   time. A scheduled day that ends with no feeding shows **Overdue** (and "worth a look")
   through the end of the next Pacific day, then rolls off; days up to the schedule's
@@ -187,27 +194,25 @@ erDiagram
     Probiotics and Reef Dip are seeded and locked (can be retired, not renamed or deleted)
     because name-based rules depend on them.
 - `chemical_additions` — id, system_id, optional catalog_id, chemical_name and unit
-  event-time snapshots, amount, added_at, recorded_by, reason, data_source
-- `daily_checks` — id, system_id, check_type (AM|PM), checked_at, water_running (bool), temperature, recorded_by, notes, flagged_health_observation_id (nullable, set when a check flags an issue and a follow-up health observation is opened but not yet completed), data_source
-- `microalgae_logs` — id, system_id (the Micro-Algae system), logged_at, density_reading, harvest_volume, condition_notes, recorded_by, data_source
-- `health_observations` — id, animal_id, tank_id, observed_at, issues (multi-select: arm_drop, spine_drop, lesion, arm_curling, flattening, balding, other), spine_count (nullable positive integer; spines found during this observation, only with spine_drop; not cumulative), arm_curling_percent (10, 25, 50, 75, or 100; required for new Arm curling observations, nullable when unknown or not applicable), severity (smallint 1-5; 1 = healthy, 5 = dead), optional photo, notes, recorded_by, data_source
-- `feeding_logs` — id, tank_id, animal_id (required for tanks with named individuals; logged per animal even when multiple animals share a tank), required food_catalog_id (name and unit come from the catalog's `name`/`default_unit`), optional amount_value (positive, fractions allowed, in the catalog unit), fed_at, recorded_by, consumption_status (full|partial|none|unknown), consumption_checked_at, notes, data_source
+  event-time snapshots, amount, added_at, recorded_by, reason
+- `daily_checks` — id, system_id, check_type (AM|PM), checked_at, water_running (bool), temperature, recorded_by, notes, flagged_health_observation_id (nullable, set when a check flags an issue and a follow-up health observation is opened but not yet completed)
+- `microalgae_logs` — id, system_id (the Micro-Algae system), logged_at, density_reading, harvest_volume, condition_notes, recorded_by
+- `health_observations` — id, animal_id, tank_id, observed_at, observation_period (AM|PM; nullable in the database, defaults to AM in the form for each new batch), issues (multi-select: arm_drop, spine_drop, lesion, arm_curling, flattening, balding, other), spine_count (nullable positive integer; spines found during this observation, only with spine_drop; not cumulative), arm_curling_percent (10, 25, 50, 75, or 100; required for new Arm curling observations, nullable when unknown or not applicable), severity (smallint 1-5; 1 = healthy, 5 = dead), optional photo, notes, recorded_by
+- `feeding_logs` — id, tank_id, animal_id (required for tanks with named individuals; logged per animal even when multiple animals share a tank), required food_catalog_id (name and unit come from the catalog's `name`/`default_unit`), optional amount_value (positive, fractions allowed, in the catalog unit), fed_at, recorded_by, consumption_status (full|partial|none|unknown), consumption_checked_at, notes
 - `star_treatments` — id, animal_id, tank_id treatment-time snapshot, optional catalog_id,
   treatment_type and unit event-time snapshots, optional amount/unit and
-  concentration/unit pairs, notes, administered_at, recorded_by, data_source, entered_at.
+  concentration/unit pairs, notes, administered_at, recorded_by, entered_at.
   Reef Dip may omit both numeric pairs. See
   [star-treatments-design.md](star-treatments-design.md) for the implemented feature
   contract and deferred integrations.
-- `maintenance_tasks` — id, system_id, task_type (filter_change|sump_flush|other), recurrence_days (configurable per system, not shared lab-wide per task type), last_performed_at, next_due_at (computed)
+- `maintenance_tasks` (filter swap days are implemented by `system_activity_schedules`) — id, system_id, task_type (filter_change|sump_flush|other), recurrence_days (configurable per system, not shared lab-wide per task type), last_performed_at, next_due_at (computed)
 - `maintenance_logs` — id, task_id, performed_at, performed_by, notes
 - `attachments` — id, parent_table, parent_id, storage_path, uploaded_by, uploaded_at (generic photo attachment, primarily used by `health_observations`, also usable to archive scanned paper logs)
 
-Every log table carries a `data_source` enum (`live` | `import` |
-`paper_backfill`) plus separate event-time (`tested_at`/`checked_at`/`observed_at`/
-`fed_at`/`added_at`) vs. row-insert-time (`entered_at`) fields. This is the direct
-fix for the usability/analysis risk of mixing live entry with manually-migrated
-Google Sheets and paper records — without it, trend charts can't distinguish real
-data gaps from migration lag, and a bad backfill can't be traced to its source.
+Every log table keeps separate event-time (`tested_at`/`checked_at`/`observed_at`/
+`fed_at`/`added_at`) and row-insert-time (`entered_at`) fields, so backdated entries
+keep their real event time. Rows no longer record an origin (live, import, or paper);
+that `data_source` column was removed once historical imports were complete.
 
 ISeaU is a read-only patient view over individually tracked star animals. A star is
 included after any severity 2–5 health observation, and is current after any severity
@@ -233,7 +238,7 @@ The current native-role policy is enforced with Postgres grants, RLS, and RPCs:
   checks, chemical additions, maintenance, micro-algae) plus water-quality range and
   quick-pick catalog management. Lab-wide access, no per-system restriction.
 - **Volunteer** — read and create ordinary operational logs, update only entries they
-  recorded (with no time or `data_source` restriction), and cannot delete.
+  recorded (with no time restriction), and cannot delete.
 - **Viewer** — read-only across all tables (e.g., PI/researcher).
 - **Unauthenticated** — no access.
 
@@ -281,10 +286,8 @@ uploads or automated backups; photo reliability and proven recovery gate those l
   as the ninth panel parameter; a `ph_source`
   field distinguishes Apex-probe pH from manual readings, and direct Apex API
   integration is deferred rather than built into the MVP.
-- Live vs. migrated data kept in the same tables (not separate historical tables),
-  distinguished by a `data_source` enum + separate event-time/entered-time fields —
-  simpler schema than a parallel "legacy" table set, at the cost of every log table
-  needing that column.
+- Live and migrated data share the same tables (not separate historical tables), with
+  separate event-time/entered-time fields. Origin is not tracked per row.
 - Volunteers get their own role (distinct from Technician) to distinguish paid-staff
   vs. volunteer entries. They can read and create operational records, update only their
   own entries, and cannot delete; Admins and Technicians retain full mutation access.
@@ -303,8 +306,7 @@ uploads or automated backups; photo reliability and proven recovery gate those l
 - Maintenance interval is configurable per system, not shared per task type across
   all systems, since systems vary enough in usage/load.
 - Overdue-maintenance email digests go to Admins only, not all techs/volunteers.
-- Trend charts always show all `data_source` values together by default — no
-  live-vs-imported filter/toggle for the MVP.
+- Trend charts show live and imported data together, with no live-vs-imported toggle.
 - CSV export is sufficient for now; no standardized format (e.g., Darwin Core) is
   required by a partner/grant at this time.
 - Cloudflare Workers is the hosting target; standard Next.js support is retained as a

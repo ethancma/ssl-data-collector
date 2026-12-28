@@ -5,6 +5,7 @@ import {
   normalizeSnapshot,
 } from "@/lib/daily-operations/quick-pick-catalogs";
 import { getPacificDateString } from "@/lib/pacific-date-time";
+import { recorderInitialsField } from "@/lib/validation/common-fields";
 
 export const optionalPositiveNumber = z.string().refine((value) => {
   if (value.trim() === "") return true;
@@ -76,6 +77,7 @@ export const starTreatmentSchema = z
       .refine((value) => value === getPacificDateString(), "Date must be today in the lab"),
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a valid time"),
     ...starTreatmentFields,
+    recorderInitials: recorderInitialsField,
   })
   .superRefine(refineStarTreatmentMeasurements);
 

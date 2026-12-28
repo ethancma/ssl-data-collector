@@ -269,7 +269,7 @@ export function AnimalSetupManager({
         <CardTitle className="text-2xl">Animals</CardTitle>
         <CardDescription>
           Pick a system to see its tanks and animals. A tank is named from its shelf position
-          and size (e.g. Lower-9.6L, or 9.6L with no position) and is created the first time an
+          and size (e.g. Lower 9.6L, or 9.6L with no position) and is created the first time an
           animal is placed in it. Feeding schedule overrides use the same names.
         </CardDescription>
       </CardHeader>

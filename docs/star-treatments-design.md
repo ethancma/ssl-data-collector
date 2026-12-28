@@ -32,7 +32,7 @@ eligible star, not one row for the tank. Cohorts and non-star animals are exclud
 | `concentration`, `concentration_unit` | Nullable pair with the same rule |
 | `administered_at` | Actual event time as `timestamptz` |
 | `notes` | Optional context |
-| `recorded_by`, `data_source`, `entered_at` | Server-owned, immutable attribution/provenance |
+| `recorded_by`, `entered_at` | Server-owned, immutable attribution/provenance |
 
 At least one numeric pair is required except for Reef Dip, which may omit both.
 Absent values have null units. Do not invent amounts when only concentration is known.
@@ -49,7 +49,7 @@ Creation validates an active, individually tracked star and matching current tan
 database transaction. Live entry does not allow a date before the current Pacific lab
 date; historical imports require reviewed animal/location attribution.
 
-After creation, `animal_id`, `tank_id`, `recorded_by`, `data_source`, and `entered_at`
+After creation, `animal_id`, `tank_id`, `recorded_by`, and `entered_at`
 cannot change. Moving an animal must not move historical treatments. Corrections may
 change event time, treatment details, and notes. Wrong-subject/location records require
 an Admin/Technician to delete and recreate; updates/deletes retain before/after history

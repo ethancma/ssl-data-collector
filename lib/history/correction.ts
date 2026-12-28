@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   ARM_CURLING_PERCENTAGES,
+  CHECK_TYPES,
   CONSUMPTION_STATUSES,
   HEALTH_ISSUE_TYPES,
   MAINTENANCE_TASK_TYPES,
@@ -51,6 +52,7 @@ const optionalPositiveInteger = z.string().trim()
 const schemas = {
   daily_check: z.object({
     water_running: z.boolean(),
+    sump_level_checked: z.enum(["true", "false", ""]).optional(),
     temperature: optionalFiniteNumber,
     notes,
   }),
@@ -73,6 +75,7 @@ const schemas = {
     reason: notes,
   }),
   health_observation: z.object({
+    observation_period: z.enum([...CHECK_TYPES, ""]).optional(),
     severity: z.string().regex(/^[1-5]$/, "Enter a whole number from 1 to 5").transform(Number),
     issues: z.array(z.enum(HEALTH_ISSUE_TYPES)),
     spine_count: optionalPositiveInteger,
@@ -189,6 +192,11 @@ export function prepareHistoryCorrection(
     if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
     const values: Record<string, CorrectionValue> = {};
     setChanged(values, changedFields, current, "water_running", "water_running", parsed.data.water_running);
+    if (parsed.data.sump_level_checked !== undefined) {
+      const sumpLevelChecked = parsed.data.sump_level_checked;
+      setChanged(values, changedFields, current, "sump_level_checked", "sump_level_checked",
+        sumpLevelChecked === "" ? null : sumpLevelChecked === "true");
+    }
     setChanged(values, changedFields, current, "temperature", "temperature", parsed.data.temperature);
     setChanged(values, changedFields, current, "notes", "notes", parsed.data.notes);
     if (typeof values.temperature === "number" && (values.temperature < 0 || values.temperature > 50)) {
@@ -209,7 +217,10 @@ export function prepareHistoryCorrection(
       const previousStatus = current.consumption_status ?? null;
       if (status !== previousStatus) {
         values.consumption_status = status;
-        if (status === null) values.consumption_checked_at = null;
+        if (status === null) {
+          values.consumption_checked_at = null;
+          if (current.consumption_recorder_initials) values.consumption_recorder_initials = null;
+        }
         else if (previousStatus === null) values.consumption_checked_at = checkedAt;
       }
     }
@@ -246,6 +257,9 @@ export function prepareHistoryCorrection(
     if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
     const hasArmCurling = parsed.data.issues.includes("arm_curling");
     const values: Record<string, CorrectionValue> = {};
+    if (parsed.data.observation_period !== undefined) {
+      setChanged(values, changedFields, current, "observation_period", "observation_period", parsed.data.observation_period || null);
+    }
     setChanged(values, changedFields, current, "severity", "severity", parsed.data.severity);
     setChanged(values, changedFields, current, "issues", "issues", parsed.data.issues);
     if (changedFields.has("issues") && !parsed.data.issues.includes("spine_drop")) {

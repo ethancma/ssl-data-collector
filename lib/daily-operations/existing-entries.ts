@@ -9,7 +9,7 @@ import { selectAll } from "@/lib/supabase/select-all";
 export type ExistingEntry = Pick<HistoryRow,
   "dataset" | "id" | "occurred_at" | "system_id" | "system_name" | "tank_name" |
   "animal_id" | "animal_name" | "recorded_by_name" | "check_type" | "food_name" |
-  "chemical_name" | "task_type" | "treatment_type"
+  "chemical_name" | "task_type" | "treatment_type" | "observation_period"
 >;
 
 // What makes an earlier entry "the same" as the one being entered. Unset keys match anything.
@@ -19,6 +19,7 @@ export type EntryMatch = {
   animalId?: number | null;
   animalIds?: number[];
   checkType?: string | null;
+  observationPeriod?: string | null;
   chemicalName?: string | null;
   taskType?: string | null;
   treatmentType?: string | null;
@@ -35,6 +36,7 @@ export function matchingEntries(rows: ExistingEntry[], match: EntryMatch) {
       (match.animalId == null || row.animal_id === match.animalId) &&
       (!match.animalIds || (row.animal_id !== null && match.animalIds.includes(row.animal_id))) &&
       (!match.checkType || row.check_type === match.checkType) &&
+      (!match.observationPeriod || row.observation_period === match.observationPeriod) &&
       (!match.chemicalName || sameName(row.chemical_name, match.chemicalName)) &&
       (!match.taskType || row.task_type === match.taskType) &&
       (!match.treatmentType || sameName(row.treatment_type, match.treatmentType)),
@@ -65,6 +67,7 @@ export async function loadExistingEntries(
     if (match.animalId != null) query = query.eq("animal_id", match.animalId);
     if (match.animalIds) query = query.in("animal_id", match.animalIds);
     if (match.checkType) query = query.eq("check_type", match.checkType);
+    if (match.observationPeriod) query = query.eq("observation_period", match.observationPeriod);
     if (match.taskType) query = query.eq("task_type", match.taskType);
     if (match.chemicalName) query = query.eq("chemical_name_key", catalogNameKey(match.chemicalName));
     if (match.treatmentType) query = query.eq("treatment_type_key", catalogNameKey(match.treatmentType));
@@ -83,9 +86,10 @@ export function pacificDayRange(date: string) {
 }
 
 const DETAIL_KEYS: Partial<Record<HistoryDataset, keyof Pick<ExistingEntry,
-  "check_type" | "food_name" | "chemical_name" | "task_type" | "treatment_type"
+  "check_type" | "food_name" | "chemical_name" | "task_type" | "treatment_type" | "observation_period"
 >>> = {
   daily_check: "check_type",
+  health_observation: "observation_period",
   feeding: "food_name",
   chemical_addition: "chemical_name",
   maintenance: "task_type",
