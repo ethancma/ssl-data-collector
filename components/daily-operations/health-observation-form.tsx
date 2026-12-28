@@ -203,29 +203,28 @@ export function HealthObservationForm({
       </CardHeader>
       <CardContent>
         <HydratedForm noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4 md:gap-5">
-          <div className="grid gap-4 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:items-start">
-            <div className="grid gap-2">
-              <Label htmlFor="health-observation-system">System</Label>
-              <select
-                id="health-observation-system"
-                className={SELECT_CLASS}
-                value={system ? String(system.id) : ""}
-                onChange={(event) => onSystemChange(event.target.value)}
-              >
-                <option value="">Select a system…</option>
-                {systems.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <DateTimeFields
-              idPrefix="health-observation"
-              date={register("date")}
-              time={register("time")}
-              errors={{ date: errors.date?.message, time: errors.time?.message }}
-            />
+          <DateTimeFields
+            idPrefix="health-observation"
+            date={register("date")}
+            time={register("time")}
+            errors={{ date: errors.date?.message, time: errors.time?.message }}
+          />
+
+          <div className="grid gap-2">
+            <Label htmlFor="health-observation-system">System</Label>
+            <select
+              id="health-observation-system"
+              className={SELECT_CLASS}
+              value={system ? String(system.id) : ""}
+              onChange={(event) => onSystemChange(event.target.value)}
+            >
+              <option value="">Select a system…</option>
+              {systems.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid gap-2">
