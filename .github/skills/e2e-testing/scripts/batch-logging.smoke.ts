@@ -323,16 +323,6 @@ test.describe("Batch UI smoke and access", () => {
     ]);
   });
 
-  test("Viewer cannot access daily operations", async ({ page }) => {
-    await loginAs(page, VIEWER_EMAIL, VIEWER_PASSWORD);
-    const response = await page.goto(`/protected/daily-operations?type=feeding&system=${refs.systemId}`);
-    await expect(
-      page.getByRole("heading", { name: "This page doesn’t exist." }),
-    ).toBeVisible();
-    expect(response?.status()).toBe(404);
-    await expect(page.getByRole("button", { name: /Save .*feedings/ })).toHaveCount(0);
-  });
-
   test("Home has no batch exclusion indicators and 390px batch form does not scroll horizontally", async ({ page }) => {
     await loginAs(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     await page.goto("/protected/home");
@@ -502,9 +492,5 @@ test.describe("Batch RPC behavior", () => {
       const deletion = await client.from("operational_batch_requests").delete().eq("request_id", successful[0]).select("request_id");
       expect(deletion.error ? [] : deletion.data).toHaveLength(0);
     }
-  });
-
-  test("native role mismatch cannot be safely minted by the shared test helper", async () => {
-    test.skip(true, "helpers.ts only signs in the seeded role-matched accounts; a mismatched JWT/profile role would require changing a pre-existing profile or provisioning a disposable Auth account.");
   });
 });

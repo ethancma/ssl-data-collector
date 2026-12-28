@@ -9,8 +9,6 @@ import {
   cleanupStep,
   dbQuery,
   expectSavedInPlace,
-  healthRow,
-  reviewRemainingHealthRows,
   fillDailyCheckRound,
   findGrahamStar,
   collectBrowserFailures,
@@ -25,7 +23,6 @@ import {
   VOLUNTEER_PASSWORD,
   VIEWER_EMAIL,
   VIEWER_PASSWORD,
-  logSingleFeeding,
   gotoHydrated,
   RUN_TAG,
 } from "./helpers";
@@ -129,228 +126,33 @@ test.afterAll(async () => {
   });
 });
 
-for (const role of [
-  { label: "admin", email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
-  { label: "technician", email: TECH_EMAIL, password: TECH_PASSWORD },
-] as const) {
-  test.describe(`${role.label} can create logs in every form (operational log RBAC tiers)`, () => {
-    test.describe.configure({ mode: "serial" });
-    test.skip(
-      !role.password,
-      `E2E_TEST_${role.label.toUpperCase()}_PASSWORD not set`,
+// Every form, with DB assertions, is covered as Technician in daily-logging-forms.smoke.ts,
+// and the DB-level matrix below covers every role on every ordinary table. One Admin
+// browser write proves Admin reaches and saves through the shared form path.
+test.describe("admin can create operational logs (operational log RBAC tiers)", () => {
+  test.skip(!ADMIN_PASSWORD, "E2E_TEST_ADMIN_PASSWORD not set");
+
+  test("admin AM check lands in daily_checks", async ({ page }) => {
+    const tag = `${RUN_TAG}-rbac-admin-${Date.now()}`;
+    const grahamSystemId = Number(
+      dbQuery(`select id from core.systems where name = 'Graham'`)[0]?.id,
     );
-
-    const TAG = `${RUN_TAG}-rbac-${role.label}-${Date.now()}`;
-    let grahamSystemId: number;
-    let starAnimalId: number;
-    let starTankId: number;
-    let starSystemId: number;
-    let starName: string;
-
-    test.beforeAll(async () => {
-      grahamSystemId = Number(
-        dbQuery(`select id from core.systems where name = 'Graham'`)[0]?.id,
-      );
-      const star = findGrahamStar();
-      starAnimalId = star.id;
-      starTankId = star.tankId;
-      starSystemId = star.systemId;
-      starName = star.name;
-    });
-
-    test(`${role.label} AM check lands in daily_checks`, async ({ page }) => {
-      await loginAs(page, role.email, role.password);
-      await gotoHydrated(page, "/protected/daily-operations?type=daily-check&check=AM");
-      await fillDailyCheckRound(page, { notes: `${TAG} AM check` });
-      await page.getByRole("button", { name: /^Save \d+ checks?$/ }).click();
-      await expectSavedInPlace(page, "daily-check", "Daily check saved.");
-      const rows = dbQuery(
-        `select system_id, check_type, water_running, temperature
-         from core.daily_checks
-         where notes = '${TAG} AM check' and system_id = ${grahamSystemId}`,
-      );
-      expect(rows).toHaveLength(1);
-      expect(Number(rows[0]?.system_id)).toBe(grahamSystemId);
-      expect(rows[0]?.check_type).toBe("AM");
-      expect(rows[0]?.water_running).toBe(true);
-      expect(Number(rows[0]?.temperature)).toBe(12.5);
-    });
-
-    test(`${role.label} feeding log lands in feeding_logs`, async ({ page }) => {
-      await loginAs(page, role.email, role.password);
-      await gotoHydrated(page, "/protected/daily-operations?type=feeding");
-      await logSingleFeeding(page, {
-        systemId: starSystemId,
-        tankId: starTankId,
-        animalId: starAnimalId,
-        food: "Krill",
-        amount: "2",
-        notes: `${TAG} feeding`,
-      });
-      const rows = dbQuery(
-        `select feeding.animal_id, feeding.food_catalog_id,
-           catalog.name as food_name, catalog.default_unit as catalog_default_unit,
-           feeding.amount_value, feeding.consumption_status
-         from core.feeding_logs as feeding
-         join core.food_catalog as catalog on catalog.id = feeding.food_catalog_id
-         where feeding.notes = '${TAG} feeding'`,
-      );
-      const catalogRows = dbQuery(
-        `select id from core.food_catalog where name = 'Krill' and is_active`,
-      );
-      expect(rows).toHaveLength(1);
-      expect(catalogRows).toHaveLength(1);
-      expect(Number(rows[0]?.animal_id)).toBe(starAnimalId);
-      expect(Number(rows[0]?.food_catalog_id)).toBe(Number(catalogRows[0].id));
-      expect(rows[0]?.food_name).toBe("Krill");
-      expect(rows[0]?.catalog_default_unit).toBe("pieces");
-      expect(Number(rows[0]?.amount_value)).toBe(2);
-      expect(rows[0]?.consumption_status).toBeNull();
-    });
-
-    test(`${role.label} PM check updates the tagged feeding row`, async ({ page }) => {
-      await loginAs(page, role.email, role.password);
-      await gotoHydrated(page, "/protected/daily-operations?type=daily-check&check=PM");
-      await expect(page.getByText("Consumption follow-up")).toBeVisible();
-      await page
-        .getByText(starName, { exact: true })
-        .first()
-        .locator("..")
-        .getByRole("button", { name: "Full", exact: true })
-        .click();
-      await fillDailyCheckRound(page, { notes: `${TAG} PM check` });
-      await page.getByRole("button", { name: /^Save \d+ checks?$/ }).click();
-      await expectSavedInPlace(page, "daily-check", "Daily check saved.");
-
-      const checks = dbQuery(
-        `select check_type from core.daily_checks
-         where notes = '${TAG} PM check' and system_id = ${grahamSystemId}`,
-      );
-      const feedings = dbQuery(
-        `select consumption_status, consumption_checked_at
-         from core.feeding_logs where notes = '${TAG} feeding'`,
-      );
-      expect(checks).toHaveLength(1);
-      expect(checks[0]?.check_type).toBe("PM");
-      expect(feedings).toHaveLength(1);
-      expect(feedings[0]?.consumption_status).toBe("full");
-      expect(feedings[0]?.consumption_checked_at).not.toBeNull();
-    });
-
-    test(`${role.label} water quality reading lands in water_quality_readings`, async ({
-      page,
-    }) => {
-      await loginAs(page, role.email, role.password);
-      await gotoHydrated(page, 
-        `/protected/daily-operations?type=water-quality&system=${grahamSystemId}`,
-      );
-      await page.getByRole("button", { name: "Apex probe" }).click();
-      await page.getByLabel("pH (unitless)", { exact: true }).fill("8.1");
-      await page.getByLabel("Magnesium").fill("1300");
-      await page.getByLabel("Ammonia").fill("0");
-      await page.getByLabel("Alkalinity").fill("9");
-      await page.getByLabel("Calcium").fill("420");
-      await page.getByLabel("Phosphate").fill("0.02");
-      await page.getByLabel("Salinity").fill("32");
-      await page.getByLabel("Notes").fill(`${TAG} water quality`);
-      await page.getByRole("button", { name: "Save reading" }).click();
-      await expectSavedInPlace(page, "water-quality", "Water quality saved.");
-      const rows = dbQuery(
-        `select system_id, ph_source, ph, magnesium, ammonia, alkalinity, calcium, phosphate, salinity
-         from core.water_quality_readings where notes = '${TAG} water quality'`,
-      );
-      expect(rows).toHaveLength(1);
-      expect(Number(rows[0]?.system_id)).toBe(grahamSystemId);
-      expect(rows[0]?.ph_source).toBe("apex_probe");
-      expect(Number(rows[0]?.ph)).toBe(8.1);
-      expect(Number(rows[0]?.magnesium)).toBe(1300);
-      expect(Number(rows[0]?.ammonia)).toBe(0);
-      expect(Number(rows[0]?.alkalinity)).toBe(9);
-      expect(Number(rows[0]?.calcium)).toBe(420);
-      expect(Number(rows[0]?.phosphate)).toBe(0.02);
-      expect(Number(rows[0]?.salinity)).toBe(32);
-    });
-
-    test(`${role.label} chemical addition lands in chemical_additions`, async ({ page }) => {
-      await loginAs(page, role.email, role.password);
-      await gotoHydrated(page, 
-        `/protected/daily-operations?type=chemical-addition&system=${grahamSystemId}`,
-      );
-      await page.getByRole("radio", { name: "Other", exact: true }).click();
-      await page.getByLabel("Chemical/product name").fill(`${TAG} baking soda`);
-      await page.getByLabel("Amount").fill("50");
-      await page.getByLabel("Unit", { exact: true }).selectOption("mL");
-      await page.getByLabel("Reason").fill(`${TAG} chemical addition`);
-      await page.getByRole("button", { name: "Save system addition" }).click();
-      await expectSavedInPlace(page, "chemical-addition", "Chemical addition saved.");
-      const rows = dbQuery(
-        `select system_id, chemical_name, amount, unit
-         from core.chemical_additions where reason = '${TAG} chemical addition'`,
-      );
-      expect(rows).toHaveLength(1);
-      expect(Number(rows[0]?.system_id)).toBe(grahamSystemId);
-      expect(rows[0]?.chemical_name).toBe(`${TAG} baking soda`);
-      expect(Number(rows[0]?.amount)).toBe(50);
-      expect(rows[0]?.unit).toBe("mL");
-    });
-
-    test(`${role.label} health observation lands in health_observations`, async ({ page }) => {
-      await loginAs(page, role.email, role.password);
-      await gotoHydrated(
-        page,
-        `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
-      );
-      const row = healthRow(page, starAnimalId);
-      await row.getByRole("radiogroup", { name: /severity/i }).getByRole("radio", { name: "2", exact: true }).locator("..").click();
-      await row.getByLabel("Arm curling", { exact: true }).check();
-      await row.getByLabel(/Arms curling/).selectOption("25");
-      await row.getByLabel("Flattening").check();
-      await row.getByLabel("Notes").fill(`${TAG} health obs`);
-      await reviewRemainingHealthRows(page, `${TAG} health obs`);
-      await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
-      await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
-      const rows = dbQuery(
-        `select animal_id, severity, arm_curling_percent, to_json(issues) as issues
-         from core.health_observations where notes = '${TAG} health obs'`,
-      );
-      expect(rows).toHaveLength(1);
-      expect(Number(rows[0]?.animal_id)).toBe(starAnimalId);
-      expect(Number(rows[0]?.severity)).toBe(2);
-      expect(Number(rows[0]?.arm_curling_percent)).toBe(25);
-      expect(rows[0]?.issues).toEqual(["arm_curling", "flattening"]);
-    });
-
-    test(`${role.label} maintenance log lands in maintenance_logs`, async ({ page }) => {
-      await loginAs(page, role.email, role.password);
-      await gotoHydrated(page, "/protected/daily-operations?type=maintenance-log");
-      await page.getByLabel("System", { exact: true }).selectOption(String(grahamSystemId));
-      await page.getByLabel("Other").check();
-      await page.getByLabel("Notes").fill(`${TAG} maintenance`);
-      await page.getByRole("button", { name: "Save maintenance log" }).click();
-      await expectSavedInPlace(page, "maintenance-log", "Maintenance saved.");
-      const rows = dbQuery(
-        `select system_id, task_type from core.maintenance_logs
-         where notes = '${TAG} maintenance'`,
-      );
-      expect(rows).toHaveLength(1);
-      expect(Number(rows[0]?.system_id)).toBe(grahamSystemId);
-      expect(rows[0]?.task_type).toBe("other");
-    });
-
-    test(`${role.label} Home dashboard and history remain readable`, async ({ page }) => {
-      await loginAs(page, role.email, role.password);
-      await page.goto("/protected/home");
-      await expect(page).toHaveURL(/\/protected\/home/);
-      await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Agenda" })).toBeVisible();
-      await expect(page.getByText(/pending admin approval/i)).toHaveCount(0);
-
-      await page.goto("/protected/history");
-      await expect(page).toHaveURL(/\/protected\/history/);
-      await expect(page.getByText(/pending admin approval/i)).toHaveCount(0);
-    });
+    await loginAs(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await gotoHydrated(page, "/protected/daily-operations?type=daily-check&check=AM");
+    await fillDailyCheckRound(page, { notes: `${tag} AM check` });
+    await page.getByRole("button", { name: /^Save \d+ checks?$/ }).click();
+    await expectSavedInPlace(page, "daily-check", "Daily check saved.");
+    const rows = dbQuery(
+      `select check_type, water_running, temperature
+       from core.daily_checks
+       where notes = '${tag} AM check' and system_id = ${grahamSystemId}`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.check_type).toBe("AM");
+    expect(rows[0]?.water_running).toBe(true);
+    expect(Number(rows[0]?.temperature)).toBe(12.5);
   });
-}
+});
 
 // Create remains exposed in the current UI for Volunteers. One representative form is
 // exercised here; the DB-level matrix below covers INSERT on all seven ordinary tables.
@@ -466,10 +268,12 @@ test.describe("viewer remains read-only (operational log RBAC tiers, unchanged)"
     await page.goto("/protected/home");
     await expect(page.getByRole("link", { name: "Daily Operations" })).toHaveCount(0);
 
-    await page.goto("/protected/daily-operations");
+    const response = await page.goto("/protected/daily-operations?type=feeding");
     await expect(
       page.getByRole("heading", { name: "This page doesn’t exist." }),
     ).toBeVisible();
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("button", { name: /^Save / })).toHaveCount(0);
   });
 
   test("viewer sees the Today dashboard (read access intact) but no Admin link", async ({
