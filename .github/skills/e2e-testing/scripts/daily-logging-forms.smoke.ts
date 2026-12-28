@@ -248,6 +248,7 @@ test.describe("e2e smoke", () => {
     page.on("requestfailed", (request) => {
       // Forms abort their existing-entries lookup on unmount, so switching tabs cancels it.
       const abortedEntryLookup =
+        request.method() === "GET" &&
         request.failure()?.errorText === "net::ERR_ABORTED" &&
         new URL(request.url()).pathname.startsWith("/rest/v1/v_history_");
       if (!isAbortedRscPrefetch(request) && !abortedEntryLookup) {
