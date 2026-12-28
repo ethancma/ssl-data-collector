@@ -39,7 +39,6 @@ import {
   selectBatchScope,
   gotoHydrated,
   healthRow,
-  chooseObservationPeriod,
   reviewRemainingHealthRows,
 } from "./helpers";
 
@@ -737,6 +736,11 @@ test.describe("e2e smoke", () => {
       page,
       `/protected/daily-operations?type=health-observation&system=${starSystemId}`,
     );
+    const periodGroup = page.getByRole("group", { name: "Observation period" });
+    const am = periodGroup.getByRole("button", { name: "AM", exact: true });
+    const pm = periodGroup.getByRole("button", { name: "PM", exact: true });
+    await expect(am).toHaveAttribute("aria-pressed", "true");
+    await expect(pm).toHaveAttribute("aria-pressed", "false");
     const row = healthRow(page, starAnimalId);
     const severity = row.getByRole("radiogroup", { name: /severity/i });
     await expect(severity.getByRole("radio")).toHaveCount(5);
@@ -759,13 +763,7 @@ test.describe("e2e smoke", () => {
 
     await severity.getByRole("radio", { name: "3", exact: true }).locator("..").click();
     await expect(save).toBeEnabled();
-    await save.click();
-    await expect(page.getByText("Choose AM or PM")).toBeVisible();
-    expect(dbQuery(
-      `select id from core.health_observations where notes like ${sqlLiteral(`${tag}%`)}`,
-    )).toHaveLength(0);
-    await chooseObservationPeriod(page, "PM");
-    await expect(page.getByText("Choose AM or PM")).toHaveCount(0);
+    await pm.click();
     const rosterSize = await page.locator('input[id^="health-observation-"][id$="-notes"]').count();
     const posts: string[] = [];
     page.on("request", (request) => {
@@ -776,10 +774,8 @@ test.describe("e2e smoke", () => {
     await save.click();
     await expectSavedInPlace(page, "health-observation", `Saved ${rosterSize} health observation${rosterSize === 1 ? "" : "s"}.`);
     expect(posts).toHaveLength(1);
-    const periodGroup = page.getByRole("group", { name: "Observation period" });
-    for (const period of ["AM", "PM"]) {
-      await expect(periodGroup.getByRole("button", { name: period, exact: true })).toHaveAttribute("aria-pressed", "false");
-    }
+    await expect(am).toHaveAttribute("aria-pressed", "true");
+    await expect(pm).toHaveAttribute("aria-pressed", "false");
 
     const rows = dbQuery(`
       select animal_id, severity, observed_at, observation_period, to_json(issues) as issues
@@ -812,7 +808,6 @@ test.describe("e2e smoke", () => {
       .getByRole("radio", { name: "2", exact: true }).locator("..").click();
     await armCurling.check();
     await row.getByLabel("Notes").fill(tag);
-    await chooseObservationPeriod(page, "AM");
     await reviewRemainingHealthRows(page, tag);
     await expect(percentage).toHaveValue("");
     await expect(percentage.locator("option")).toHaveText(["Select…", "10%", "25%", "50%", "75%", "100%"]);
@@ -848,7 +843,6 @@ test.describe("e2e smoke", () => {
     await row.getByLabel("Arm curling", { exact: true }).check();
     await row.getByLabel(/Arms curling/).selectOption("50");
     await row.getByLabel("Notes").fill(`${RUN_TAG} health obs without photo`);
-    await chooseObservationPeriod(page, "AM");
     await reviewRemainingHealthRows(page, `${RUN_TAG} health obs without photo`);
     await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
     await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
@@ -857,7 +851,7 @@ test.describe("e2e smoke", () => {
     await expect(page.getByLabel("System", { exact: true })).toHaveValue(String(starSystemId));
 
     const observations = dbQuery(`
-      select id, animal_id, severity, has_photo, observed_at, arm_curling_percent, to_json(issues) as issues
+      select id, animal_id, severity, has_photo, observed_at, observation_period, arm_curling_percent, to_json(issues) as issues
       from core.health_observations
       where notes = '${RUN_TAG} health obs without photo'
     `);
@@ -865,6 +859,7 @@ test.describe("e2e smoke", () => {
     const observation = observations[0];
     expect(Number(observation.animal_id)).toBe(starAnimalId);
     expect(Number(observation.severity)).toBe(3);
+    expect(observation.observation_period).toBe("AM");
     expect(observation.has_photo).toBe(false);
     expect(observation.issues).toEqual(["lesion", "arm_curling"]);
     expect(Number(observation.arm_curling_percent)).toBe(50);
@@ -910,7 +905,6 @@ test.describe("e2e smoke", () => {
     await spinesFound.fill("3");
     await row.getByLabel("Balding").check();
     await row.getByLabel("Notes").fill(`${RUN_TAG} health obs spines counted`);
-    await chooseObservationPeriod(page, "AM");
     await reviewRemainingHealthRows(page, `${RUN_TAG} health obs spines counted`);
     await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
     await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
@@ -919,7 +913,6 @@ test.describe("e2e smoke", () => {
     await severity.getByRole("radio", { name: "2", exact: true }).locator("..").click();
     await row.getByLabel("Spine drop").check();
     await row.getByLabel("Notes").fill(`${RUN_TAG} health obs spines blank`);
-    await chooseObservationPeriod(page, "AM");
     await reviewRemainingHealthRows(page, `${RUN_TAG} health obs spines blank`);
     await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
     await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
@@ -1122,7 +1115,6 @@ test.describe("e2e smoke", () => {
     const row = healthRow(page, starAnimalId);
     await row.getByRole("radiogroup", { name: /severity/i }).getByRole("radio", { name: "2", exact: true }).locator("..").click();
     await row.getByLabel("Notes").fill(`${RUN_TAG} health obs picked time`);
-    await chooseObservationPeriod(page, "AM");
     await reviewRemainingHealthRows(page, `${RUN_TAG} health obs picked time`);
     await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
     await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);

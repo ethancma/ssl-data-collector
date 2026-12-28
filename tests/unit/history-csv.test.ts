@@ -58,6 +58,17 @@ test("health rows export Balding and the spines found count", () => {
   assert.match(line, /"2","Spine drop; Balding","3","","No",/);
 });
 
+test("health CSV exports the observation period and leaves unrecorded periods blank", () => {
+  const csv = buildCsv(columnsFor("health_observation"), [
+    row({ observation_period: "PM" }),
+    row({ observation_period: null }),
+  ]);
+  const [header, recorded, unrecorded] = csv.slice(1).split("\r\n");
+  assert.match(header, /^"Time","Period",/);
+  assert.match(recorded, /^"Oct 12, 2026, 10:00 AM","PM",/);
+  assert.match(unrecorded, /^"Oct 12, 2026, 10:00 AM","",/);
+});
+
 test("daily check CSV distinguishes checked, unchecked, and not recorded sump levels", () => {
   const csv = buildCsv(columnsFor("daily_check"), [true, false, null].map((sump_level_checked) =>
     row({ dataset: "daily_check", water_running: true, sump_level_checked })));

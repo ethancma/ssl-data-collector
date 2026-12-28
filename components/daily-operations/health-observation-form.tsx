@@ -3,7 +3,7 @@
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useMemo, useState } from "react";
-import { Controller, useForm, type DefaultValues } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -105,11 +105,10 @@ export function HealthObservationForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [savedCount, setSavedCount] = useState<number | null>(null);
 
-  // The period starts unselected so every batch is a deliberate AM or PM choice.
-  const freshValues = (): DefaultValues<HealthObservationFormInput> => ({
+  const freshValues = (): HealthObservationFormInput => ({
     date: getPacificDateString(),
     time: getPacificTimeString(),
-    observationPeriod: undefined,
+    observationPeriod: "AM",
     recorderInitials: "",
     rows: roster.map(blankRow),
   });
@@ -282,7 +281,7 @@ export function HealthObservationForm({
                 matches={existingMatches}
                 failed={existing.failed}
                 date={existing.date}
-                subject={`${recordedCount} of ${rows.length} animals in this system${observationPeriod ? ` (${observationPeriod})` : ""}`}
+                subject={`${recordedCount} of ${rows.length} animals in this system (${observationPeriod})`}
               />
 
               <div className="health-roster rounded-md border">
