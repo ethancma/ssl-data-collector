@@ -165,8 +165,8 @@ erDiagram
   optional `size_liters`, `weekdays smallint[]` (ISO 1 = Monday to 7 = Sunday; non-empty,
   no duplicates). A row with neither position nor size is the system schedule; the other
   rows override it for tanks whose names match. Tank names carry the group, e.g.
-  `Lower-14.6L`, `Upper-30L`, `Left-90L`, or just `200L`; `parseTankName` reads the
-  position prefix and the size from the name only (`tanks.size_liters` is not used). The
+  `Lower 14.6L`, `Upper 30L`, `Left 90L`, or just `200L`; `parseTankName` reads the
+  position prefix and the size from the name only (older dashed names still parse) (`tanks.size_liters` is not used). The
   most specific row wins: position + size, then position, then size, then the system row.
   Admins and Technicians manage schedules in Settings; Volunteers and Viewers read only.
   No cadences are seeded; a system without a row shows no feeding due.

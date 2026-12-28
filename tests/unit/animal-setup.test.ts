@@ -82,7 +82,7 @@ test("a custom position may not read as a standard position or a size", () => {
 test("the tank name is the shelf position and size, or the size alone", () => {
   const base = { systemId: "3", customLabel: "", sizeLiters: "9.6" };
   assert.deepEqual(toTankPlacement({ ...base, position: "lower" }), {
-    name: "Lower-9.6L",
+    name: "Lower 9.6L",
     shelfPosition: "lower",
     sizeLiters: 9.6,
   });
@@ -91,10 +91,10 @@ test("the tank name is the shelf position and size, or the size alone", () => {
     shelfPosition: null,
     sizeLiters: 9.6,
   });
-  assert.equal(toTankPlacement({ ...base, position: "other", customLabel: "Middle" }).name, "Middle-9.6L");
+  assert.equal(toTankPlacement({ ...base, position: "other", customLabel: "Middle" }).name, "Middle 9.6L");
   assert.equal(toTankPlacement({ ...base, position: "other", customLabel: " " }).name, "9.6L");
-  assert.equal(toTankPlacement({ ...base, position: "other", customLabel: "mIDDLE" }).name, "Middle-9.6L");
-  assert.equal(toTankPlacement({ ...base, position: "other", customLabel: " TOP shelf " }).name, "Top shelf-9.6L");
+  assert.equal(toTankPlacement({ ...base, position: "other", customLabel: "mIDDLE" }).name, "Middle 9.6L");
+  assert.equal(toTankPlacement({ ...base, position: "other", customLabel: " TOP shelf " }).name, "Top shelf 9.6L");
 });
 
 test("an untouched placement is recognized so saving does not move the animal", () => {

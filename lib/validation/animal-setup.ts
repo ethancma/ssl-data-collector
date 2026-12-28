@@ -108,7 +108,7 @@ export type TankPlacement = {
   sizeLiters: number;
 };
 
-// "Lower" + 9.6 → Lower-9.6L; Other "Middle" + 9.6 → Middle-9.6L; no position (or a blank Other) → 9.6L.
+// "Lower" + 9.6 → Lower 9.6L; Other "Middle" + 9.6 → Middle 9.6L; no position (or a blank Other) → 9.6L.
 export function toTankPlacement({ position, customLabel, sizeLiters }: PlacementInput): TankPlacement {
   const size = Number(sizeLiters);
   if (position === "" || position === "other") {
