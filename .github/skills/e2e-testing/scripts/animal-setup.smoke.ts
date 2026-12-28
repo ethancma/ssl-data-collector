@@ -82,9 +82,9 @@ test.describe("animal setup", () => {
     await form.getByLabel("Species").selectOption({ label: "Bat star" });
     await form.getByLabel("Shelf position (optional)").selectOption({ label: "Lower" });
     await form.getByLabel("Tank size (L)").fill("9.6");
-    await expect(form.getByText("Tank name: Lower-9.6L (new tank)")).toBeVisible();
+    await expect(form.getByText("Tank name: Lower 9.6L (new tank)")).toBeVisible();
     await form.getByRole("button", { name: "Add animal" }).click();
-    await expect(page.getByRole("status")).toContainText(`${STAR} added to Lower-9.6L.`);
+    await expect(page.getByRole("status")).toContainText(`${STAR} added to Lower 9.6L.`);
 
     await page.getByRole("button", { name: "Add animal" }).click();
     await form.getByLabel("Name").fill(COHORT);
@@ -98,7 +98,7 @@ test.describe("animal setup", () => {
 
     expect(tankRows()).toEqual([
       { name: "9.6L", tank_type: "shelf", shelf_position: null, size_liters: "9.6" },
-      { name: "Lower-9.6L", tank_type: "shelf", shelf_position: "lower", size_liters: "9.6" },
+      { name: "Lower 9.6L", tank_type: "shelf", shelf_position: "lower", size_liters: "9.6" },
     ]);
     expect(animalRow(COHORT)).toMatchObject({ tracking_type: "cohort", quantity: 12, tank: "9.6L" });
   });
@@ -119,7 +119,7 @@ test.describe("animal setup", () => {
       `An active animal named ${STAR.toUpperCase()} already exists`,
     );
     // The rejected save must not leave the new tank behind.
-    expect(tankRows().map((tank) => tank.name)).toEqual(["9.6L", "Lower-9.6L"]);
+    expect(tankRows().map((tank) => tank.name)).toEqual(["9.6L", "Lower 9.6L"]);
   });
 
   test("moving an animal to a custom position reuses or creates the tank", async ({ page }) => {
@@ -137,13 +137,13 @@ test.describe("animal setup", () => {
     await expect(form.getByText("Choose Upper from the list instead")).toBeVisible();
 
     await form.getByLabel("Other position (optional)").fill("mIDDLE");
-    await expect(form.getByText("Tank name: Middle-9.6L (new tank)")).toBeVisible();
+    await expect(form.getByText("Tank name: Middle 9.6L (new tank)")).toBeVisible();
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("status")).toContainText(`${STAR} moved to Middle-9.6L.`);
+    await expect(page.getByRole("status")).toContainText(`${STAR} moved to Middle 9.6L.`);
 
-    expect(animalRow(STAR)).toMatchObject({ status: "active", tank: "Middle-9.6L" });
-    expect(tankRows().find((tank) => tank.name === "Middle-9.6L")).toMatchObject({ shelf_position: null });
-    await expect(page.getByRole("region", { name: "Lower-9.6L" })).toContainText("Empty");
+    expect(animalRow(STAR)).toMatchObject({ status: "active", tank: "Middle 9.6L" });
+    expect(tankRows().find((tank) => tank.name === "Middle 9.6L")).toMatchObject({ shelf_position: null });
+    await expect(page.getByRole("region", { name: "Lower 9.6L" })).toContainText("Empty");
 
     // Editing again prefills the custom label.
     await page.getByRole("button", { name: `Edit or move ${STAR}` }).click();
@@ -172,8 +172,8 @@ test.describe("animal setup", () => {
     const reactivateForm = page.getByRole("form", { name: `Reactivate ${STAR}` });
     await reactivateForm.getByLabel("Shelf position (optional)").selectOption({ label: "Lower" });
     await reactivateForm.getByRole("button", { name: "Reactivate" }).click();
-    await expect(page.getByRole("status")).toContainText(`${STAR} reactivated in Lower-9.6L.`);
-    expect(animalRow(STAR)).toMatchObject({ status: "active", retired_on: null, tank: "Lower-9.6L" });
+    await expect(page.getByRole("status")).toContainText(`${STAR} reactivated in Lower 9.6L.`);
+    expect(animalRow(STAR)).toMatchObject({ status: "active", retired_on: null, tank: "Lower 9.6L" });
   });
 
   test("a volunteer gets a 404 and cannot change animals or tanks", async ({ page }) => {
@@ -231,7 +231,7 @@ test.describe("animal setup", () => {
     await form.getByLabel("Shelf position (optional)").selectOption({ label: "Lower" });
     await form.getByLabel("Tank size (L)").fill("9.6");
     await form.getByRole("button", { name: "Add animal" }).click();
-    await expect(page.getByRole("status")).toContainText(`${STAR} added to Lower-9.6L.`);
+    await expect(page.getByRole("status")).toContainText(`${STAR} added to Lower 9.6L.`);
 
     expect(
       dbQuery(

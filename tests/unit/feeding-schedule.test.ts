@@ -98,8 +98,8 @@ test("parseTankName reads the position prefix and size from the name", () => {
 });
 
 test("formatTankName builds names parseTankName reads back", () => {
-  assert.equal(formatTankName("Lower", 9.6), "Lower-9.6L");
-  assert.equal(formatTankName(" Middle ", 9.6), "Middle-9.6L");
+  assert.equal(formatTankName("Lower", 9.6), "Lower 9.6L");
+  assert.equal(formatTankName(" Middle ", 9.6), "Middle 9.6L");
   assert.equal(formatTankName(null, 200), "200L");
   assert.equal(formatTankName("  ", 3), "3L");
   assert.deepEqual(parseTankName(formatTankName("Lower", 9.6)), { position: "lower", sizeLiters: 9.6 });

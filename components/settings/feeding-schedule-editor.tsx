@@ -156,7 +156,7 @@ export function FeedingScheduleEditor({
             <h3 className="text-sm font-medium">Tank-group overrides</h3>
             <p className="text-xs text-muted-foreground">
               Groups come from tank names: a Lower, Upper, Left or Right prefix, then the size (e.g.
-              Lower-14.6L, 200L).
+              Lower 14.6L, 200L).
             </p>
           </div>
           {overrideScopes.length > 0 && (
