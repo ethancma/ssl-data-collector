@@ -1,25 +1,18 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { spawn } from "node:child_process";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readdir,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
 
-const SCHEMAS = "auth,core,storage,supabase_migrations,public";
 const PAGE_SIZE = 100;
-const RETAINED_BACKUPS = 2;
+// Supabase's pooler certificate chains to this private root, which Node does not trust by default.
+const SUPABASE_CA_PATH = fileURLToPath(new URL("./supabase-ca-2021.crt", import.meta.url));
 
 function requiredEnv(name) {
   const value = process.env[name];
@@ -63,6 +56,20 @@ async function sha256File(filePath) {
   return hash.digest("hex");
 }
 
+export function assertSessionPoolerUrl(dbUrl, projectRef) {
+  const endpoint = new URL(dbUrl);
+  if (
+    !["postgres:", "postgresql:"].includes(endpoint.protocol) ||
+    !endpoint.hostname.endsWith(".pooler.supabase.com") ||
+    decodeURIComponent(endpoint.username) !== `postgres.${projectRef}` ||
+    endpoint.port !== "5432"
+  ) {
+    throw new Error(
+      "SUPABASE_DB_URL must be the expected project's session pooler URL (port 5432).",
+    );
+  }
+}
+
 export function objectPath(root, storagePath) {
   if (
     !storagePath ||
@@ -79,32 +86,26 @@ export function objectPath(root, storagePath) {
   return resolvedPath;
 }
 
-export function inventorySignature(items) {
-  return JSON.stringify(
-    items.map(({ name, updated_at, metadata }) => ({
-      name,
-      updated_at: updated_at ?? null,
-      size: metadata?.size ?? null,
-      mimetype: metadata?.mimetype ?? null,
-      etag: metadata?.eTag ?? metadata?.etag ?? null,
-    })),
-  );
-}
-
-export function backupsToPrune(contents, currentKey) {
-  const backups = contents
-    .filter(
-      (item) =>
-        (item.Key?.startsWith("weekly/") || item.Key?.startsWith("manual/")) &&
-        item.Key.endsWith(".tar.gz.age") &&
-        item.Key !== currentKey,
-    )
-    .sort(
-      (left, right) =>
-        Date.parse(right.LastModified) - Date.parse(left.LastModified) ||
-        right.Key.localeCompare(left.Key),
-    );
-  return backups.slice(RETAINED_BACKUPS - 1);
+// Counts rows per table from the COPY blocks of a pg_dump data file, so the
+// manifest matches the dump exactly. COPY text format escapes newlines, so each
+// data line is one row.
+export async function copyRowCounts(lines) {
+  const counts = {};
+  let table = null;
+  for await (const line of lines) {
+    if (table) {
+      if (line === "\\.") table = null;
+      else counts[table] += 1;
+      continue;
+    }
+    const match = /^COPY (\S+) .*FROM stdin;$/.exec(line);
+    if (match) {
+      table = match[1].replaceAll('"', "");
+      counts[table] = 0;
+    }
+  }
+  if (table) throw new Error("Data dump ends inside a COPY block.");
+  return counts;
 }
 
 async function listStorageObjects(storage, prefix = "") {
@@ -124,110 +125,90 @@ async function listStorageObjects(storage, prefix = "") {
       if (item.id === null && item.metadata === null) {
         items.push(...(await listStorageObjects(storage, name)));
       } else {
-        items.push({ ...item, name });
+        items.push(name);
       }
     }
 
     if ((data?.length ?? 0) < PAGE_SIZE) break;
   }
-  return items.sort((left, right) => left.name.localeCompare(right.name));
+  return items.sort();
 }
 
-async function readAttachments(client) {
-  const { rows } = await client.query(`
-    select id, parent_table, parent_id, storage_path, uploaded_by, uploaded_at
-    from core.attachments
-    order by id
-  `);
-  return rows.map((row) => ({
-    id: Number(row.id),
-    parent_table: row.parent_table,
-    parent_id: Number(row.parent_id),
-    storage_path: row.storage_path,
-    uploaded_by: Number(row.uploaded_by),
-    uploaded_at: row.uploaded_at,
-  }));
-}
-
-async function copyStorageObjects(storage, inventory, destination) {
+async function copyStorageObjects(storage, names, destination) {
   const records = [];
-  for (const item of inventory) {
-    const { data, error } = await storage.from("attachments").download(item.name);
+  for (const name of names) {
+    const { data, error } = await storage.from("attachments").download(name);
     if (error) {
       throw new Error(`Could not download an attachment Storage object: ${error.message}`);
     }
 
-    const outputPath = objectPath(destination, item.name);
+    const outputPath = objectPath(destination, name);
     await mkdir(path.dirname(outputPath), { recursive: true, mode: 0o700 });
     await writeFile(outputPath, Buffer.from(await data.arrayBuffer()), { mode: 0o600 });
-    const fileStat = await stat(outputPath);
     records.push({
-      path: item.name,
-      size: fileStat.size,
+      path: name,
+      size: (await stat(outputPath)).size,
       sha256: await sha256File(outputPath),
     });
   }
   return records;
 }
 
-async function listFiles(directory, relativeTo = directory) {
-  const files = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const fullPath = path.join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...(await listFiles(fullPath, relativeTo)));
-    else if (entry.isFile()) files.push(path.relative(relativeTo, fullPath));
-  }
-  return files.sort();
-}
-
+// roles.sql and schema.sql are reference copies for drift checks; a restore
+// rebuilds structure from migrations and loads data.sql (docs/backup-recovery.md).
 async function createDatabaseDumps(workspace, dbUrl, secrets) {
   const dumpDirectory = path.join(workspace, "database");
   await mkdir(dumpDirectory, { mode: 0o700 });
-  const common = ["supabase", "db", "dump", "--db-url", dbUrl];
-  await run("npx", ["--no-install", ...common, "--role-only", "--file", path.join(dumpDirectory, "roles.sql")], secrets);
-  await run("npx", ["--no-install", ...common, "--schema", SCHEMAS, "--file", path.join(dumpDirectory, "schema.sql")], secrets);
-  await run(
-    "npx",
-    [
-      "--no-install",
-      ...common,
-      "--schema",
-      SCHEMAS,
+  const dumps = {
+    "roles.sql": ["--role-only"],
+    "schema.sql": [],
+    "data.sql": [
       "--data-only",
-      "--file",
-      path.join(dumpDirectory, "data.sql"),
+      "--use-copy",
+      // Vector-bucket tables are unused and not writable by postgres, so a restore would fail on them.
+      "--exclude",
+      "storage.buckets_vectors,storage.vector_indexes",
     ],
-    secrets,
-  );
-
-  const dumps = {};
-  for (const filename of await listFiles(dumpDirectory)) {
+  };
+  const records = {};
+  for (const [filename, flags] of Object.entries(dumps)) {
     const fullPath = path.join(dumpDirectory, filename);
-    dumps[filename] = {
+    await run(
+      "npx",
+      ["--no-install", "supabase", "db", "dump", "--db-url", dbUrl, ...flags, "--file", fullPath],
+      secrets,
+    );
+    records[filename] = {
       size: (await stat(fullPath)).size,
       sha256: await sha256File(fullPath),
     };
   }
-  return dumps;
+  const rowCounts = await copyRowCounts(
+    readline.createInterface({
+      input: createReadStream(path.join(dumpDirectory, "data.sql")),
+      crlfDelay: Infinity,
+    }),
+  );
+  return { records, rowCounts };
 }
 
-async function uploadAndPrune(encryptedFile, manifest, config, secrets) {
-  const archiveStat = await stat(encryptedFile);
-  const key = `${config.kind}/${config.date}/${config.runId}.tar.gz.age`;
+async function upload(encryptedFile, config, secrets) {
+  const size = (await stat(encryptedFile)).size;
+  const sha256 = await sha256File(encryptedFile);
+  const key = `${config.date}/${config.runId}.tar.gz.age`;
   const endpoint = `https://${config.accountId}.r2.cloudflarestorage.com`;
-  const destination = `s3://${config.bucket}/${key}`;
   await run(
     "aws",
     [
       "s3",
       "cp",
       encryptedFile,
-      destination,
+      `s3://${config.bucket}/${key}`,
       "--endpoint-url",
       endpoint,
       "--only-show-errors",
       "--metadata",
-      `sha256=${manifest.encryptedSha256}`,
+      `sha256=${sha256}`,
     ],
     secrets,
   );
@@ -250,115 +231,17 @@ async function uploadAndPrune(encryptedFile, manifest, config, secrets) {
       secrets,
     ),
   );
-  if (
-    Number(head.ContentLength) !== archiveStat.size ||
-    head.Metadata?.sha256 !== manifest.encryptedSha256
-  ) {
-    throw new Error("R2 backup verification failed; older backups were not pruned.");
+  if (Number(head.ContentLength) !== size || head.Metadata?.sha256 !== sha256) {
+    throw new Error("Uploaded R2 object does not match the local encrypted archive.");
   }
-  const verifiedCopy = `${encryptedFile}.verified-copy`;
-  try {
-    await run(
-      "aws",
-      [
-        "s3",
-        "cp",
-        destination,
-        verifiedCopy,
-        "--endpoint-url",
-        endpoint,
-        "--only-show-errors",
-      ],
-      secrets,
-    );
-    if ((await sha256File(verifiedCopy)) !== manifest.encryptedSha256) {
-      throw new Error("R2 downloaded backup hash does not match; older backups were not pruned.");
-    }
-  } finally {
-    await rm(verifiedCopy, { force: true });
-  }
-
-  const listed = JSON.parse(
-    await run(
-      "aws",
-      [
-        "s3api",
-        "list-objects-v2",
-        "--bucket",
-        config.bucket,
-        "--prefix",
-        "",
-        "--endpoint-url",
-        endpoint,
-        "--output",
-        "json",
-      ],
-      secrets,
-    ),
-  );
-  if (!(listed.Contents ?? []).some((item) => item.Key === key)) {
-    throw new Error("New backup is not visible in R2; older backups were not pruned.");
-  }
-  for (const oldBackup of backupsToPrune(listed.Contents ?? [], key)) {
-    await run(
-      "aws",
-      [
-        "s3api",
-        "delete-object",
-        "--bucket",
-        config.bucket,
-        "--key",
-        oldBackup.Key,
-        "--endpoint-url",
-        endpoint,
-        "--output",
-        "json",
-      ],
-      secrets,
-    );
-  }
+  return key;
 }
 
 async function main() {
-  const expectedProjectRef = requiredEnv("EXPECTED_SUPABASE_PROJECT_REF");
   const projectRef = requiredEnv("SUPABASE_PROJECT_REF");
-  if (projectRef !== expectedProjectRef) {
-    throw new Error("Configured Supabase project does not match the expected backup target.");
-  }
   const dbUrl = requiredEnv("SUPABASE_DB_URL");
-  const dbEndpoint = new URL(dbUrl);
-  if (!["postgres:", "postgresql:"].includes(dbEndpoint.protocol)) {
-    throw new Error("Database URL must use the PostgreSQL protocol.");
-  }
-  const directEndpoint = dbEndpoint.hostname === `db.${projectRef}.supabase.co`;
-  const sessionPoolerEndpoint =
-    dbEndpoint.hostname.endsWith(".pooler.supabase.com") &&
-    decodeURIComponent(dbEndpoint.username) === `postgres.${projectRef}` &&
-    dbEndpoint.port === "5432";
-  if (!directEndpoint && !sessionPoolerEndpoint) {
-    throw new Error(
-      "Database URL must use the expected project's direct endpoint or session pooler.",
-    );
-  }
+  assertSessionPoolerUrl(dbUrl, projectRef);
 
-  const supabaseUrl = requiredEnv("NEXT_PUBLIC_SUPABASE_URL");
-  const url = new URL(supabaseUrl);
-  if (
-    url.protocol !== "https:" ||
-    url.hostname !== `${projectRef}.supabase.co` ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash ||
-    url.username ||
-    url.password
-  ) {
-    throw new Error("Supabase URL must be the HTTPS origin for the expected project.");
-  }
-
-  const kind = requiredEnv("BACKUP_KIND");
-  if (!["manual", "weekly"].includes(kind)) {
-    throw new Error("BACKUP_KIND must be 'manual' or 'weekly'.");
-  }
   const recipient = requiredEnv("AGE_RECIPIENT");
   if (!recipient.startsWith("age1")) throw new Error("AGE_RECIPIENT is not an age public recipient.");
 
@@ -370,115 +253,97 @@ async function main() {
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
     throw new Error("R2_BUCKET must be a valid bucket name.");
   }
-  requiredEnv("R2_ACCESS_KEY_ID");
-  requiredEnv("R2_SECRET_ACCESS_KEY");
-  const runId = requiredEnv("GITHUB_RUN_ID");
-  const attempt = requiredEnv("GITHUB_RUN_ATTEMPT");
-  const timestamp = new Date();
+  const secrets = [
+    dbUrl,
+    requiredEnv("SUPABASE_SECRET_KEY"),
+    requiredEnv("AWS_ACCESS_KEY_ID"),
+    requiredEnv("AWS_SECRET_ACCESS_KEY"),
+  ];
   const config = {
-    kind,
     accountId,
     bucket,
-    date: timestamp.toISOString().slice(0, 10),
-    runId: `${runId}-${attempt}`,
+    date: new Date().toISOString().slice(0, 10),
+    runId: `${requiredEnv("GITHUB_RUN_ID")}-${requiredEnv("GITHUB_RUN_ATTEMPT")}`,
   };
-  const secrets = [
-    process.env.SUPABASE_DB_URL,
-    process.env.SUPABASE_SECRET_KEY,
-    process.env.R2_SECRET_ACCESS_KEY,
-    process.env.R2_ACCESS_KEY_ID,
-  ].filter(Boolean);
+
   const workspace = await mkdtemp(path.join(os.tmpdir(), "ssl-data-backup-"));
   const archivePath = `${workspace}.tar.gz`;
   const encryptedPath = `${archivePath}.age`;
 
   try {
-    const supabase = createClient(supabaseUrl, requiredEnv("SUPABASE_SECRET_KEY"), {
+    const supabase = createClient(`https://${projectRef}.supabase.co`, process.env.SUPABASE_SECRET_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+    const buckets = await supabase.storage.listBuckets();
+    if (buckets.error) {
+      throw new Error(`Could not read Storage bucket metadata: ${buckets.error.message}`);
+    }
+    const attachmentBucket = buckets.data?.find((item) => item.id === "attachments");
+    if (!attachmentBucket || attachmentBucket.public) {
+      throw new Error("The private attachments bucket is missing or unexpectedly public.");
+    }
+
+    const database = await createDatabaseDumps(workspace, dbUrl, secrets);
+
     const db = new pg.Client({
       connectionString: dbUrl,
-      ssl: { rejectUnauthorized: true },
+      ssl: { ca: await readFile(SUPABASE_CA_PATH, "utf8"), rejectUnauthorized: true },
       connectionTimeoutMillis: 15_000,
     });
     await db.connect();
-
+    let migrations;
+    let attachmentPaths;
     try {
-      const attachmentsBefore = await readAttachments(db);
-      const inventoryBefore = await listStorageObjects(supabase.storage);
-      const buckets = await supabase.storage.listBuckets();
-      if (buckets.error) {
-        throw new Error(`Could not read Storage bucket metadata: ${buckets.error.message}`);
-      }
-      const attachmentBucket = buckets.data?.find((item) => item.id === "attachments");
-      if (!attachmentBucket || attachmentBucket.public) {
-        throw new Error("The private attachments bucket is missing or unexpectedly public.");
-      }
-
-      const databaseDumps = await createDatabaseDumps(workspace, dbUrl, secrets);
-      const attachmentDirectory = path.join(workspace, "attachments");
-      await mkdir(attachmentDirectory, { mode: 0o700 });
-      const objectRecords = await copyStorageObjects(
-        supabase.storage,
-        inventoryBefore,
-        attachmentDirectory,
-      );
-
-      const [attachmentsAfter, inventoryAfter] = await Promise.all([
-        readAttachments(db),
-        listStorageObjects(supabase.storage),
-      ]);
-      if (JSON.stringify(attachmentsBefore) !== JSON.stringify(attachmentsAfter)) {
-        throw new Error("Attachment metadata changed during backup; refusing to publish an inconsistent snapshot.");
-      }
-      if (inventorySignature(inventoryBefore) !== inventorySignature(inventoryAfter)) {
-        throw new Error("Storage objects changed during backup; refusing to publish an inconsistent snapshot.");
-      }
-
-      const objectPaths = new Set(objectRecords.map((record) => record.path));
-      const missingObjects = attachmentsAfter
-        .map((attachment) => attachment.storage_path)
-        .filter((storagePath) => !objectPaths.has(storagePath));
-      if (missingObjects.length > 0) {
-        throw new Error(
-          `${missingObjects.length} attachment row(s) reference missing Storage objects; refusing to publish backup.`,
-        );
-      }
-
-      const attachedPaths = new Set(attachmentsAfter.map((row) => row.storage_path));
-      const manifest = {
-        formatVersion: 1,
-        createdAt: new Date().toISOString(),
-        projectRef,
-        schemas: SCHEMAS.split(","),
-        storageBucket: attachmentBucket,
-        databaseDumps,
-        attachmentCount: attachmentsAfter.length,
-        objectCount: objectRecords.length,
-        unreferencedObjectCount: objectRecords.filter(
-          (record) => !attachedPaths.has(record.path),
-        ).length,
-        objects: objectRecords,
-      };
-      await writeFile(
-        path.join(workspace, "manifest.json"),
-        `${JSON.stringify(manifest, null, 2)}\n`,
-        { mode: 0o600 },
-      );
+      migrations = (
+        await db.query("select version from supabase_migrations.schema_migrations order by version")
+      ).rows.map((row) => row.version);
+      attachmentPaths = (
+        await db.query("select storage_path from core.attachments order by storage_path")
+      ).rows.map((row) => row.storage_path);
     } finally {
       await db.end();
     }
+
+    // Objects are listed after rows are read, so an upload that stores its object
+    // before its row cannot fail this check mid-backup.
+    const attachmentDirectory = path.join(workspace, "attachments");
+    await mkdir(attachmentDirectory, { mode: 0o700 });
+    const objects = await copyStorageObjects(
+      supabase.storage,
+      await listStorageObjects(supabase.storage),
+      attachmentDirectory,
+    );
+    const objectPaths = new Set(objects.map((record) => record.path));
+    const missing = attachmentPaths.filter((storagePath) => !objectPaths.has(storagePath));
+    if (missing.length > 0) {
+      throw new Error(
+        `${missing.length} attachment row(s) reference missing Storage objects; refusing to publish backup.`,
+      );
+    }
+
+    const manifest = {
+      formatVersion: 2,
+      createdAt: new Date().toISOString(),
+      projectRef,
+      latestMigration: migrations.at(-1) ?? null,
+      migrations,
+      databaseDumps: database.records,
+      rowCounts: database.rowCounts,
+      attachmentRowCount: attachmentPaths.length,
+      objects,
+    };
+    await writeFile(
+      path.join(workspace, "manifest.json"),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+      { mode: 0o600 },
+    );
 
     await run("tar", ["-czf", archivePath, "-C", workspace, "."], secrets);
     await chmod(archivePath, 0o600);
     await run("age", ["--encrypt", "--recipient", recipient, "--output", encryptedPath, archivePath], secrets);
     await chmod(encryptedPath, 0o600);
-    const encryptedSha256 = await sha256File(encryptedPath);
-    const manifest = {
-      encryptedSha256,
-    };
-    await uploadAndPrune(encryptedPath, manifest, config, secrets);
-    console.log(`Encrypted ${kind} backup uploaded and verified: ${config.date}/${config.runId}`);
+    const key = await upload(encryptedPath, config, secrets);
+    console.log(`Encrypted backup uploaded and verified: ${key}`);
   } finally {
     await rm(workspace, { recursive: true, force: true });
     await rm(archivePath, { force: true });

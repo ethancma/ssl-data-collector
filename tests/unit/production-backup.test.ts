@@ -3,8 +3,8 @@ import test from "node:test";
 import path from "node:path";
 
 import {
-  backupsToPrune,
-  inventorySignature,
+  assertSessionPoolerUrl,
+  copyRowCounts,
   objectPath,
 } from "@/scripts/production-backup.mjs";
 
@@ -17,54 +17,30 @@ test("Storage paths stay inside the backup directory", () => {
   assert.throws(() => objectPath("/tmp/backup", "/outside.jpg"));
 });
 
-test("Storage inventory signatures detect changes to stored objects", () => {
-  const before = [
-    {
-      name: "image.jpg",
-      updated_at: "2026-10-31T12:00:00Z",
-      metadata: { size: 12, mimetype: "image/jpeg", eTag: "abc" },
-    },
-  ];
-  const after = [
-    {
-      name: "image.jpg",
-      updated_at: "2026-10-31T12:01:00Z",
-      metadata: { size: 12, mimetype: "image/jpeg", eTag: "abc" },
-    },
-  ];
-
-  assert.notEqual(inventorySignature(before), inventorySignature(after));
+test("database URL must be the expected project's session pooler", () => {
+  const ref = "abcdefghijklmnopqrst";
+  assert.doesNotThrow(() =>
+    assertSessionPoolerUrl(`postgresql://postgres.${ref}:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres`, ref),
+  );
+  for (const url of [
+    `postgresql://postgres.${ref}:pw@aws-0-us-west-2.pooler.supabase.com:6543/postgres`,
+    `postgresql://postgres.otherproject:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres`,
+    `postgresql://postgres:pw@db.${ref}.supabase.co:5432/postgres`,
+  ]) {
+    assert.throws(() => assertSessionPoolerUrl(url, ref));
+  }
 });
 
-test("retention preserves the latest two backups across weekly and manual runs", () => {
-  const contents = [
-    { Key: "weekly/old.tar.gz.age", LastModified: "2026-01-01T00:00:00Z" },
-    { Key: "weekly/one.tar.gz.age", LastModified: "2026-01-08T00:00:00Z" },
-    { Key: "weekly/two.tar.gz.age", LastModified: "2026-01-15T00:00:00Z" },
-    { Key: "weekly/three.tar.gz.age", LastModified: "2026-01-22T00:00:00Z" },
-    { Key: "weekly/current.tar.gz.age", LastModified: "2026-01-29T00:00:00Z" },
-    { Key: "manual/older.tar.gz.age", LastModified: "2026-01-25T00:00:00Z" },
-    { Key: "manual/current.tar.gz.age", LastModified: "2026-02-01T00:00:00Z" },
+test("row counts come from COPY blocks, including empty tables", async () => {
+  const dump = [
+    'COPY "auth"."users" ("id", "email") FROM stdin;',
+    "1\ta@example.com",
+    "2\tline\\nbreak@example.com",
+    "\\.",
+    'COPY "core"."tanks" ("id") FROM stdin;',
+    "\\.",
+    "SELECT pg_catalog.setval('\"core\".\"tanks_id_seq\"', 12, true);",
   ];
-
-  assert.deepEqual(
-    backupsToPrune(contents, "weekly/current.tar.gz.age"),
-    [
-      contents[5],
-      contents[3],
-      contents[2],
-      contents[1],
-      contents[0],
-    ],
-  );
-  assert.deepEqual(
-    backupsToPrune(contents, "manual/current.tar.gz.age"),
-    [
-      contents[5],
-      contents[3],
-      contents[2],
-      contents[1],
-      contents[0],
-    ],
-  );
+  assert.deepEqual(await copyRowCounts(dump), { "auth.users": 2, "core.tanks": 0 });
+  await assert.rejects(copyRowCounts(['COPY "core"."tanks" ("id") FROM stdin;', "1"]));
 });
