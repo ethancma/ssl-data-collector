@@ -24,7 +24,9 @@ Do not invent values marked **BLOCKED**. Lab context and staff questions live in
   by Admins/Technicians with no seeded numeric defaults. Salinity is part of the weekly
   panel and uses `ppt`.
 - Volunteer permissions are lab-wide read/create, update only their own entries without
-  time/provenance-source restrictions, and no delete. Admins/Technicians can delete any
+  time/provenance-source restrictions, and no delete. One exception: the health
+  observation food check lets a Volunteer mark anyone's open feeding eaten (consumption
+  columns only). Admins/Technicians can delete any
   History record without a reason; the audit table keeps the deleted row so it can be
   restored with its original provenance. Viewers can read Star treatments.
 
