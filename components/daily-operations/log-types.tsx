@@ -26,6 +26,7 @@ import type {
   FoodCatalogItem,
   StarTreatmentCatalogItem,
 } from "@/lib/daily-operations/quick-pick-catalogs";
+import type { OpenFeeding } from "@/lib/daily-operations/open-feedings";
 import type { WaterQualityTargetRange } from "@/lib/daily-operations/water-quality-targets";
 import { CHECK_TYPES } from "@/lib/config/reference-data";
 
@@ -53,12 +54,8 @@ export type SharedFormData = {
   starSystems: BatchScopeSystem[];
   starTanks: BatchScopeTank[];
   stars: BatchScopeAnimal[];
-  pendingFeedingLogs: {
-    id: number;
-    animalName: string;
-    systemId: number;
-  }[];
-  pendingFeedingLoadError?: string;
+  openFeedings: OpenFeeding[];
+  openFeedingLoadError?: string;
   chemicalCatalog: ChemicalAdditionCatalogItem[];
   chemicalCatalogLoadError?: string;
   foodCatalog: FoodCatalogItem[];
@@ -132,8 +129,6 @@ export function renderLogForm(
         <DailyCheckForm
           systems={data.systems}
           defaultCheckType={selected.checkType}
-          pendingFeedingLogs={data.pendingFeedingLogs}
-          pendingFeedingLoadError={data.pendingFeedingLoadError}
         />
       );
     case "feeding":
@@ -188,6 +183,8 @@ export function renderLogForm(
           systems={data.animalSystems}
           tanks={data.animalTanks}
           animals={data.animals}
+          openFeedings={data.openFeedings}
+          openFeedingLoadError={data.openFeedingLoadError}
         />
       );
     case "maintenance-log":

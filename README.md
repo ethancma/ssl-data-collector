@@ -7,8 +7,8 @@ Sheets. The payoff: correlating water chemistry, feeding, and maintenance events
 sea star health/SSWD symptom onset over time, plus clean exports for research.
 
 ## Current Functionality
-- Daily AM/PM checks, individual feeding plus same-day consumption follow-up, weekly
-  water quality, System chemical additions, health observations/photos, ad-hoc
+- Daily AM/PM checks, individual feeding, weekly water quality, System chemical
+  additions, health observations/photos with a food-still-in-tank check, ad-hoc
   maintenance, and individual Star treatments.
 - Invite-only password/Google access for Admin, Technician, Volunteer, and Viewer.
   An Admin chooses the invited role; hosted Google OAuth requires provider configuration.
@@ -56,9 +56,9 @@ verification, and the migration/Postgres skills for SQL. Smoke section IDs below
 | Admin user approval, invites, and access | [`app/protected/admin/`](app/protected/admin/), [`app/api/admin/`](app/api/admin/) | [`components/admin/admin-users-table.tsx`](components/admin/admin-users-table.tsx), [`components/admin/admin-invitation-panel.tsx`](components/admin/admin-invitation-panel.tsx) |
 | Daily Operations routing and shared workflow | [`app/protected/daily-operations/data.ts`](app/protected/daily-operations/data.ts), [`components/daily-operations/daily-operations-hub.tsx`](components/daily-operations/daily-operations-hub.tsx) | Six forms in [`components/daily-operations/`](components/daily-operations/), [`lib/validation/`](lib/validation/), [`lib/daily-operations/`](lib/daily-operations/); [`batch-selection.test.ts`](tests/unit/batch-selection.test.ts), [`common-fields.test.ts`](tests/unit/common-fields.test.ts), same-day notices in [`lib/daily-operations/existing-entries.ts`](lib/daily-operations/existing-entries.ts) ([`existing-entries.test.ts`](tests/unit/existing-entries.test.ts)); smoke `daily-operations`, `batch-logging` |
 | AM/PM checks | [`components/daily-operations/daily-check-form.tsx`](components/daily-operations/daily-check-form.tsx) | [`lib/validation/daily-check.ts`](lib/validation/daily-check.ts) |
-| Feeding and consumption | [`components/daily-operations/feeding-log-form.tsx`](components/daily-operations/feeding-log-form.tsx) | [`lib/validation/feeding-log.ts`](lib/validation/feeding-log.ts) |
+| Feeding | [`components/daily-operations/feeding-log-form.tsx`](components/daily-operations/feeding-log-form.tsx) | [`lib/validation/feeding-log.ts`](lib/validation/feeding-log.ts) |
 | Water quality and targets | [`components/daily-operations/water-quality-form.tsx`](components/daily-operations/water-quality-form.tsx), [`components/settings/water-quality-target-manager.tsx`](components/settings/water-quality-target-manager.tsx) | [`lib/validation/water-quality.ts`](lib/validation/water-quality.ts), [`lib/daily-operations/water-quality-targets.ts`](lib/daily-operations/water-quality-targets.ts) |
-| Health observations | [`components/daily-operations/health-observation-form.tsx`](components/daily-operations/health-observation-form.tsx) | [`lib/validation/health-observation.ts`](lib/validation/health-observation.ts) |
+| Health observations and food still in tank | [`components/daily-operations/health-observation-form.tsx`](components/daily-operations/health-observation-form.tsx) | [`lib/validation/health-observation.ts`](lib/validation/health-observation.ts), [`lib/daily-operations/open-feedings.ts`](lib/daily-operations/open-feedings.ts) ([`route-derivations.test.ts`](tests/unit/route-derivations.test.ts)) |
 | Chemical additions | [`components/daily-operations/chemical-addition-form.tsx`](components/daily-operations/chemical-addition-form.tsx) | [`lib/validation/chemical-addition.ts`](lib/validation/chemical-addition.ts) |
 | Maintenance logs | [`components/daily-operations/maintenance-log-form.tsx`](components/daily-operations/maintenance-log-form.tsx) | [`lib/validation/maintenance-log.ts`](lib/validation/maintenance-log.ts) |
 | Star treatments | [`components/star-treatments/star-treatment-form.tsx`](components/star-treatments/star-treatment-form.tsx); browse and correct in History | [`lib/validation/star-treatment.ts`](lib/validation/star-treatment.ts) |

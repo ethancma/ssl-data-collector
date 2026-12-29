@@ -3,10 +3,15 @@ import test from "node:test";
 
 import {
   deriveDailyOperationsOptions,
-  derivePendingFeedingLogs,
+  deriveOpenFeedings,
   deriveStarTreatmentScope,
   type DailyOperationsSourceData,
 } from "@/app/protected/daily-operations/derivations";
+import {
+  openFeedingLabel,
+  openFeedingsForCheck,
+  type OpenFeeding,
+} from "@/lib/daily-operations/open-feedings";
 
 const source: DailyOperationsSourceData = {
   systems: [
@@ -94,17 +99,40 @@ test("limits Star treatment scope to individually tracked star animals", () => {
   assert.deepEqual(scope.starSystems.map((system) => system.id), [1]);
 });
 
-test("keeps only today's pending feedings and skips rows without a tank", () => {
-  const todayKey = "2026-10-03";
-  const logs = [
-    { id: 1, fed_at: "2026-10-03T18:00:00Z", animals: { name: "Sitara" }, tanks: { system_id: 1 } },
-    { id: 2, fed_at: "2026-10-01T18:00:00Z", animals: { name: "Old" }, tanks: { system_id: 1 } },
-    { id: 3, fed_at: "2026-10-03T19:00:00Z", animals: null, tanks: { system_id: 2 } },
-    { id: 4, fed_at: "2026-10-03T20:00:00Z", animals: { name: "Orphan" }, tanks: null },
+test("maps open feedings with catalog food and drops rows without an animal", () => {
+  assert.deepEqual(
+    deriveOpenFeedings([
+      { id: 1, animal_id: 100, fed_at: "2026-10-03T18:00:00Z", amount_value: "1.5", food_catalog: { name: "Abalone", default_unit: "pieces" } },
+      { id: 2, animal_id: 100, fed_at: "2026-10-03T19:00:00Z", amount_value: null, food_catalog: null },
+      { id: 3, animal_id: null, fed_at: "2026-10-03T20:00:00Z", amount_value: 1, food_catalog: { name: "Krill", default_unit: "pieces" } },
+    ]),
+    [
+      { id: 1, animalId: 100, fedAt: "2026-10-03T18:00:00Z", foodName: "Abalone", amount: 1.5, unit: "pieces" },
+      { id: 2, animalId: 100, fedAt: "2026-10-03T19:00:00Z", foodName: "Unknown food", amount: null, unit: null },
+    ],
+  );
+});
+
+test("lists an animal's open feedings from the 7 Pacific days before the check date", () => {
+  const feeding = (id: number, fedAt: string, animalId = 100): OpenFeeding => ({
+    id, animalId, fedAt, foodName: "Abalone", amount: 1, unit: "pieces",
+  });
+  const feedings = [
+    feeding(1, "2026-10-10T06:30:00Z"), // Oct 9, 11:30 PM PDT: yesterday
+    feeding(2, "2026-10-10T07:30:00Z"), // Oct 10, 12:30 AM PDT: same day, waits
+    feeding(3, "2026-10-03T07:30:00Z"), // Oct 3, 12:30 AM PDT: first lookback day
+    feeding(4, "2026-10-03T06:30:00Z"), // Oct 2, 11:30 PM PDT: past the lookback
+    feeding(5, "2026-10-09T18:00:00Z", 101),
   ];
 
-  assert.deepEqual(derivePendingFeedingLogs(logs, todayKey), [
-    { id: 1, animalName: "Sitara", systemId: 1 },
-    { id: 3, animalName: "Unknown animal", systemId: 2 },
-  ]);
+  assert.deepEqual(openFeedingsForCheck(feedings, 100, "2026-10-10").map(({ id }) => id), [3, 1]);
+  assert.deepEqual(openFeedingsForCheck(feedings, 100, ""), []);
+});
+
+test("labels open feedings with the catalog unit or a missing amount", () => {
+  const base: OpenFeeding = {
+    id: 1, animalId: 100, fedAt: "2026-10-09T18:00:00Z", foodName: "Abalone", amount: 1, unit: "pieces",
+  };
+  assert.equal(openFeedingLabel(base), "Abalone, 1 pieces");
+  assert.equal(openFeedingLabel({ ...base, amount: null }), "Abalone, amount not recorded");
 });
