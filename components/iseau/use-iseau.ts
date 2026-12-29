@@ -7,7 +7,7 @@ import {
   compareIds,
   isCurrent,
   starsFor,
-  starData,
+  starTimelineData,
   type IseauData,
   type Parameter,
   type Range,
@@ -23,7 +23,7 @@ export function compareHref(stars: Star[], data: IseauData) {
 }
 
 function csvRows(star: Star, range: Range, data: IseauData) {
-  const entries = starData(star, range, data);
+  const entries = starTimelineData(star, range, data);
   const place = (system: string, tank: string) => [system, tank];
   const iso = (time: number) => new Date(time).toISOString();
   const waterDetails = (values: Record<Parameter, number | null>) => Object.entries(values)
@@ -58,11 +58,19 @@ function csvRows(star: Star, range: Range, data: IseauData) {
         entry.notes,
       ].filter(Boolean).join("; "),
     ]),
+    ...entries.foodChecks.map((entry) => [
+      iso(entry.at), "food_check", "", "", entry.by ?? "", entry.feeding.food,
+      `Marked eaten; offered ${iso(entry.feeding.at)}`,
+    ]),
     ...entries.water.map((entry) => [
       iso(entry.at), "water", entry.system, "", entry.by, "Water quality", waterDetails(entry.values),
     ]),
     ...entries.temperatures.map((entry) => [
       iso(entry.at), "temperature", entry.system, "", entry.by, "AM check", `${entry.celsius} C`,
+    ]),
+    ...entries.chemicals.map((entry) => [
+      iso(entry.at), "chemical_addition", entry.system, "", entry.by, entry.name,
+      [`${entry.amount} ${entry.unit}`, entry.reason].filter(Boolean).join("; "),
     ]),
   ].sort((first, second) => second[0].localeCompare(first[0]));
 }

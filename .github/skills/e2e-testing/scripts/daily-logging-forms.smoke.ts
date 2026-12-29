@@ -6,7 +6,9 @@
  * Extend this file when changing one of those forms; see ../SKILL.md for the full
  * procedure and ../references/test-accounts.md for which accounts to use.
  */
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
+import { formatPacificDateTime } from "../../../../lib/pacific-date-time";
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
@@ -46,19 +48,22 @@ test.describe("ISeaU patient classification", () => {
   test.describe.configure({ mode: "serial" });
 
   const tag = `${RUN_TAG}-iseau`;
+  const foodCheckNote = `${tag} consumption observation`;
   const names = ["current", "recovered", "past", "healthy"].map((kind) => `${tag}-${kind}`);
   const animalIds: number[] = [];
   const observationIds: number[] = [];
+  let systemId: number | undefined;
   let tankId: number | undefined;
 
   test.beforeAll(() => {
     const prerequisites = dbQuery(`select
-      (select id from core.systems order by id limit 1) as system_id,
       (select id from core.species where category = 'star' order by id limit 1) as species_id,
       (select id from core.profiles where role = 'technician' and status = 'active' limit 1) as profile_id`)[0];
     for (const value of Object.values(prerequisites)) expect(value).not.toBeNull();
+    systemId = Number(dbQuery(`insert into core.systems (slug, name, category)
+      values (${sqlLiteral(tag)}, ${sqlLiteral(tag)}, 'quarantine') returning id`)[0].id);
     tankId = Number(dbQuery(`insert into core.tanks (system_id, name, tank_type)
-      values (${Number(prerequisites.system_id)}, ${sqlLiteral(tag)}, 'main') returning id`)[0].id);
+      values (${systemId}, ${sqlLiteral(tag)}, 'main') returning id`)[0].id);
     for (const name of names) {
       animalIds.push(Number(dbQuery(`insert into core.animals
         (tank_id, species_id, name, tracking_type, date_added)
@@ -68,23 +73,44 @@ test.describe("ISeaU patient classification", () => {
     for (const [patient, days, severity] of [
       [0, 1, 2], [1, 10, 2], [1, 1, 1], [2, 90, 2], [2, 1, 1], [3, 1, 1],
     ]) {
+      const issues = patient === 0 ? ["balding", "flattening", "lesion", "other"] : [];
       observationIds.push(Number(dbQuery(`insert into core.health_observations
-        (animal_id, tank_id, observed_at, severity, notes, recorded_by)
+        (animal_id, tank_id, observed_at, severity, issues, notes, recorded_by)
         values (${animalIds[patient]}, ${tankId}, statement_timestamp() - interval '${days} days',
-          ${severity}, ${sqlLiteral(tag)}, ${Number(prerequisites.profile_id)})
+          ${severity}, array[${issues.map(sqlLiteral).join(", ")}]::text[], ${sqlLiteral(tag)}, ${Number(prerequisites.profile_id)})
         returning id`)[0].id));
     }
+    dbQuery(`insert into core.water_quality_target_ranges (system_id, parameter_key, min_value, max_value)
+      values (${systemId}, 'salinity', 32, 35)`);
+    dbQuery(`insert into core.water_quality_readings (system_id, tested_at, salinity, notes, recorded_by)
+      values
+        (${systemId}, statement_timestamp() - interval '2 days', 36, ${sqlLiteral(`${tag} water`)}, ${Number(prerequisites.profile_id)}),
+        (${systemId}, statement_timestamp() - interval '2 days', 34, ${sqlLiteral(`${tag} in-range water`)}, ${Number(prerequisites.profile_id)})`);
+    dbQuery(`insert into core.chemical_additions (system_id, added_at, chemical_name, amount, unit, reason, recorded_by)
+      values (${systemId}, statement_timestamp() - interval '2 days', 'Timeline buffer', 2, 'g',
+        ${sqlLiteral(`${tag} chemical`)}, ${Number(prerequisites.profile_id)})`);
   });
 
   test.afterAll(() => {
-    if (observationIds.length) dbQuery(`delete from core.health_observations
-      where id in (${observationIds.join(",")}) and notes = ${sqlLiteral(tag)} returning id`);
-    if (animalIds.length) dbQuery(`delete from core.animals
-      where id in (${animalIds.join(",")}) and name in (${names.map(sqlLiteral).join(",")}) returning id`);
+    if (animalIds.length) {
+      dbQuery(`delete from core.health_observations where animal_id in (${animalIds.join(",")})
+        and notes in (${[tag, foodCheckNote, `${tag} roster`].map(sqlLiteral).join(",")})`);
+      dbQuery(`delete from core.feeding_logs
+        where animal_id in (${animalIds.join(",")}) and notes = ${sqlLiteral(tag)}`);
+      dbQuery(`delete from core.animals
+        where id in (${animalIds.join(",")}) and name in (${names.map(sqlLiteral).join(",")}) returning id`);
+    }
     if (tankId !== undefined) {
       expect(dbQuery(`delete from core.tanks where id = ${tankId}
         and name = ${sqlLiteral(tag)} and not exists
           (select 1 from core.animals where tank_id = ${tankId}) returning id`)).toHaveLength(1);
+    }
+    if (systemId !== undefined) {
+      dbQuery(`delete from core.chemical_additions where system_id = ${systemId} and reason = ${sqlLiteral(`${tag} chemical`)}`);
+      dbQuery(`delete from core.water_quality_readings where system_id = ${systemId}
+        and notes in (${sqlLiteral(`${tag} water`)}, ${sqlLiteral(`${tag} in-range water`)})`);
+      dbQuery(`delete from core.water_quality_target_ranges where system_id = ${systemId} and parameter_key = 'salinity'`);
+      expect(dbQuery(`delete from core.systems where id = ${systemId} and slug = ${sqlLiteral(tag)} returning id`)).toHaveLength(1);
     }
     expect(dbQuery(`select id from core.animals where name in (${names.map(sqlLiteral).join(",")})`)).toHaveLength(0);
   });
@@ -148,7 +174,129 @@ test.describe("ISeaU patient classification", () => {
     expect(csv).toContain("Severity 2");
     expect(csv).toContain("Severity 1");
     expect(csv).toContain(tag);
+    expect(csv).toContain('"chemical_addition"');
+    expect(csv).toContain("Timeline buffer");
+    expect(csv).not.toContain('"food_check"');
     expect(csv).not.toContain('"sample"');
+  });
+
+  test("timeline dates and water flags stay in sync and mobile details toggle", async ({ page }) => {
+    const readings = dbQuery(`select tested_at, salinity from core.water_quality_readings
+      where system_id = ${systemId} and notes = ${sqlLiteral(`${tag} water`)}`);
+    expect(readings).toHaveLength(1);
+    expect(Number(readings[0].salinity)).toBe(36);
+    const readingTime = String(readings[0].tested_at);
+    const dateName = formatPacificDateTime(readingTime, { dateStyle: "long" });
+    const heading = formatPacificDateTime(readingTime, { month: "short", day: "numeric" });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await gotoHydrated(page, `/protected/iseau?star=${animalIds[1]}`);
+    const timeline = page.getByRole("table", { name: "Star and system timeline" });
+    const inspector = page.getByRole("complementary", { name: "Selected day" });
+    const otherIssues = timeline.getByRole("row", { name: /^Other issues/ });
+    await expect(otherIssues.getByRole("button")).toHaveCount(0);
+    await expect(inspector.getByRole("button", { name: /Health observation/ })).toBeVisible();
+    const date = timeline.getByRole("button", { name: dateName, exact: true });
+    const flag = timeline.getByRole("button", { name: /Water out of range: Sal ↑/ });
+    const initialDate = timeline.locator("thead button[aria-pressed=true]");
+    await expect(initialDate).not.toHaveAccessibleName(dateName);
+    await date.press("Enter");
+    await expect(date).toBeFocused();
+    await expect(inspector.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await timeline.locator("thead button[aria-pressed=false]").first().click();
+    await flag.click();
+    await expect(date).toHaveAttribute("aria-pressed", "true");
+    await expect(inspector.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(inspector.getByText("36 ppt", { exact: true })).toBeVisible();
+    await expect(inspector.getByText("Not tested", { exact: true })).toHaveCount(8);
+
+    await page.setViewportSize({ width: 375, height: 900 });
+    await expect(inspector).toHaveCount(0);
+    await date.click();
+    const additional = page.getByRole("region", { name: "Additional records" });
+    await additional.getByRole("button", { name: /Water test/ }).click();
+    await expect(additional.getByText("34 ppt", { exact: true })).toBeVisible();
+    await expect(additional.getByText(`${tag} in-range water`, { exact: true })).toBeVisible();
+    await flag.click();
+    await expect(additional.getByText("34 ppt", { exact: true })).toHaveCount(0);
+    await expect(flag).toHaveAttribute("aria-expanded", "true");
+    await expect(timeline.getByText(`${tag} water`, { exact: true })).toBeVisible();
+    await flag.click();
+    await expect(flag).toHaveAttribute("aria-expanded", "false");
+    await expect(timeline.getByText(`${tag} water`, { exact: true })).toHaveCount(0);
+    await flag.click();
+    await expect(timeline.getByText(`${tag} water`, { exact: true })).toBeVisible();
+    await date.click();
+    await expect(timeline.getByText(`${tag} water`, { exact: true })).toHaveCount(0);
+
+    await gotoHydrated(page, `/protected/iseau?star=${animalIds[1]}`);
+    await additional.getByRole("button", { name: /Health observation/ }).click();
+    await expect(additional.getByText("Severity 1", { exact: true })).toBeVisible();
+
+    await gotoHydrated(page, `/protected/iseau?star=${animalIds[0]}`);
+    await expect(otherIssues.getByRole("button")).toHaveText("B F L");
+  });
+
+  test("ISeaU shows food marked eaten by a volunteer on the health observation date", async ({ page }) => {
+    const animalId = animalIds[0];
+    const offeredAt = `${daysAgoDateString(1)}T20:00:00Z`;
+    const insertFeeding = (amount: number) => Number(dbQuery(`insert into core.feeding_logs
+      (animal_id, tank_id, food_catalog_id, amount_value, fed_at, notes, recorded_by)
+      select ${animalId}, ${tankId}, food.id, ${amount}, ${sqlLiteral(offeredAt)}, ${sqlLiteral(tag)}, observation.recorded_by
+      from core.food_catalog food, core.health_observations observation
+      where food.name = 'Krill' and food.is_active and observation.id = ${observationIds[0]} returning id`)[0].id);
+    const eatenId = insertFeeding(2);
+    const keptId = insertFeeding(1);
+    const foodBox = (id: number) => page.locator(`#health-observation-${animalId}-food-${id}`);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await loginAs(page, VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    await gotoHydrated(page, `/protected/daily-operations?type=health-observation&system=${systemId}`);
+    await expect(foodBox(eatenId)).toBeVisible();
+    await expect(foodBox(eatenId)).not.toBeChecked();
+    await foodBox(keptId).check();
+    await page.getByLabel("Your initials (optional)", { exact: true }).fill("QC");
+    await healthRow(page, animalId).getByLabel("Notes").fill(foodCheckNote);
+    await reviewRemainingHealthRows(page, tag);
+    await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+    await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
+
+    const [eaten] = dbQuery(`select consumption_status, consumption_checked_at, consumption_recorder_initials,
+      consumption_checked_at = observed_at as checked_at_observation
+      from core.feeding_logs join core.health_observations using (animal_id)
+      where feeding_logs.id = ${eatenId} and health_observations.notes = ${sqlLiteral(foodCheckNote)}`);
+    expect(eaten).toMatchObject({
+      consumption_status: "full", consumption_recorder_initials: "QC", checked_at_observation: true,
+    });
+    expect(dbQuery(`select consumption_status, consumption_checked_at from core.feeding_logs where id = ${keptId}`))
+      .toEqual([{ consumption_status: null, consumption_checked_at: null }]);
+
+    const dayLabel = (time: string) => formatPacificDateTime(time, { month: "short", day: "numeric" });
+    const checkDate = dayLabel(String(eaten.consumption_checked_at));
+    await gotoHydrated(page, `/protected/iseau?star=${animalId}`);
+    const timeline = page.getByRole("table", { name: "Star and system timeline" });
+    await expect(timeline.getByRole("button", { name: new RegExp(`^${dayLabel(offeredAt)}, Food offered: .*Krill$`) })).toHaveCount(2);
+    await expect(timeline.getByRole("row", { name: /^Food check/ }).getByRole("button")).toHaveCount(1);
+    const marker = timeline.getByRole("button", { name: `${checkDate}, Food check: Krill eaten`, exact: true });
+    await marker.click();
+    const inspector = page.getByRole("complementary", { name: "Selected day" });
+    await expect(inspector.getByRole("heading", { name: "Food check: Krill" })).toBeVisible();
+    await expect(inspector.getByText("Marked eaten", { exact: true })).toBeVisible();
+    await expect(inspector.getByText(/Recorded by QC$/)).toBeVisible();
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: `Export ${names[0]} as CSV`, exact: true }).click();
+    const csv = await readFile(await (await downloading).path(), "utf8");
+    const checkRows = csv.split("\r\n").filter((line) => line.includes('"food_check"'));
+    expect(checkRows).toEqual([
+      `"${names[0]}","${new Date(String(eaten.consumption_checked_at)).toISOString()}","food_check","","","QC","Krill","Marked eaten; offered ${new Date(offeredAt).toISOString()}"`,
+    ]);
+
+    await page.setViewportSize({ width: 375, height: 900 });
+    await gotoHydrated(page, `/protected/iseau?star=${animalId}`);
+    await marker.click();
+    await expect(marker).toHaveAttribute("aria-expanded", "true");
+    await expect(timeline.getByRole("heading", { name: "Food check: Krill" })).toBeVisible();
   });
 });
 
@@ -826,14 +974,17 @@ test.describe("e2e smoke", () => {
       where parent_table = 'health_observations'
         and parent_id = ${Number(observation.id)}
     `);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await gotoHydrated(page, "/protected/iseau");
     const patientCard = page.locator(`a[href="/protected/iseau?star=${starAnimalId}"]`);
     await expect(patientCard).toBeVisible();
     await patientCard.click();
     await expect(page.getByRole("heading", { name: starName, exact: true })).toBeVisible();
-    await page.getByRole("button", { name: `Health observations for ${starName}:` }).click();
-    await expect(page.getByRole("dialog")).toContainText(`${RUN_TAG} health obs without photo`);
-    await expect(page.getByRole("dialog")).toContainText("Arms curling: 50%");
+    const timeline = page.getByRole("table", { name: "Star and system timeline" });
+    const inspector = page.getByRole("complementary", { name: "Selected day" });
+    await timeline.getByRole("button", { name: /Arm curling: 50%$/ }).last().click();
+    await expect(inspector.getByText(`${RUN_TAG} health obs without photo`, { exact: true })).toBeVisible();
+    await expect(inspector.getByText("50%", { exact: true })).toBeVisible();
     expect(attachments).toHaveLength(0);
   });
 
@@ -887,9 +1038,13 @@ test.describe("e2e smoke", () => {
     expect(blank?.issues).toEqual(["spine_drop"]);
     expect(blank?.spine_count).toBeNull();
 
+    await page.setViewportSize({ width: 1280, height: 900 });
     await gotoHydrated(page, `/protected/iseau?star=${starAnimalId}`);
-    await page.getByRole("button", { name: `Health observations for ${starName}:` }).click();
-    await expect(page.getByRole("dialog")).toContainText("Spines found: 3");
+    const timeline = page.getByRole("table", { name: "Star and system timeline" });
+    const inspector = page.getByRole("complementary", { name: "Selected day" });
+    await timeline.getByRole("button", { name: /Spines found: 3$/ }).last().click();
+    await expect(inspector.getByText(`${RUN_TAG} health obs spines counted`, { exact: true })).toBeVisible();
+    await expect(inspector.getByText("3", { exact: true })).toBeVisible();
   });
 
   test("one maintenance submission creates one row with the selected task_type", async ({

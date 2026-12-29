@@ -8,16 +8,16 @@ import {
   recentWater,
   starData,
   targetFor,
+  waterRangeStatus as bandNote,
   type IseauData,
   type Parameter,
   type Range,
   type Star,
-  type TargetRange,
 } from "@/lib/iseau/data";
 import { cn } from "@/lib/utils";
 import { getPacificDateString } from "@/lib/pacific-date-time";
 import { WATER_QUALITY_PARAMS } from "@/lib/config/reference-data";
-import { SeverityLabel, dateLabel } from "./shared";
+import { SeverityLabel, dateLabel, treatmentHistoryHref } from "./shared";
 import { EmptyNote, focusClass } from "@/components/ui/app-layout";
 import { AppLink } from "@/components/ui/app-link";
 import { CompactSelect, Sheet } from "@/components/ui/app-primitives";
@@ -76,12 +76,6 @@ function TimelineStrip({ items, start, end, label }: { items: { t: number; tone:
   </span>;
 }
 
-function bandNote(target: TargetRange | null, value: number) {
-  if (!target) return null;
-  return target.max !== null && value > target.max ? "above"
-    : target.min !== null && value < target.min ? "below"
-      : null;
-}
 function formatValue(parameter: Parameter, value: number | null) {
   if (value === null) return "No reading";
   const unit = WATER_QUALITY_PARAMS.find((entry) => entry.key === parameter)?.unit ?? null;
@@ -159,10 +153,7 @@ function TemperatureBody({ star, range, data: appData }: Props) {
 
 function TreatmentsBody({ star, range, data: appData }: Props) {
   const data = starData(star, range, appData);
-  const historyHref = `/protected/history?${new URLSearchParams({
-    dataset: "star_treatment", animal: String(star.id), range: "custom",
-    from: getPacificDateString(new Date(data.start)), to: getPacificDateString(new Date(data.end)),
-  })}`;
+  const historyHref = treatmentHistoryHref(star.id, getPacificDateString(new Date(data.start)), getPacificDateString(new Date(data.end)));
   return <div className="space-y-4">
     {data.treatments.length ? <ol className="divide-y divide-border">{data.treatments.map((entry) => <li key={entry.id} className="grid gap-1 py-5 sm:grid-cols-[9rem_1fr]">
     <time dateTime={new Date(entry.at).toISOString()} className="text-sm font-medium">{dateLabel(entry.at, true)}</time>
@@ -309,15 +300,6 @@ export function SectionBox({ id, star, range, data, onOpen, className }: Props &
     <span className="block"><span className="block text-4xl font-semibold tabular-nums tracking-tight">{summary.value}</span><span className="mt-1 block text-sm text-muted-foreground">{summary.caption}</span></span>
     <span className="block"><SectionPreview id={id} data={data} star={star} range={range} /></span>
   </button>;
-}
-
-const BENTO_SPAN: Record<SectionId, string> = {
-  health: "lg:col-span-4", water: "lg:col-span-2", temperature: "lg:col-span-2", treatments: "lg:col-span-2", feeding: "lg:col-span-2",
-};
-export function SectionBoxes({ star, range, data, onOpen }: Props & { onOpen: (id: SectionId) => void }) {
-  return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-    {SECTIONS.map(({ id }) => <SectionBox key={id} data={data} id={id} star={star} range={range} onOpen={() => onOpen(id)} className={BENTO_SPAN[id]} />)}
-  </div>;
 }
 
 export function SectionSheet({ id, star, range, data, onClose }: Props & { id: SectionId; onClose: () => void }) {
