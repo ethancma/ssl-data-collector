@@ -933,14 +933,17 @@ test.describe("e2e smoke", () => {
       where parent_table = 'health_observations'
         and parent_id = ${Number(observation.id)}
     `);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await gotoHydrated(page, "/protected/iseau");
     const patientCard = page.locator(`a[href="/protected/iseau?star=${starAnimalId}"]`);
     await expect(patientCard).toBeVisible();
     await patientCard.click();
     await expect(page.getByRole("heading", { name: starName, exact: true })).toBeVisible();
-    await page.getByRole("button", { name: `Health observations for ${starName}:` }).click();
-    await expect(page.getByRole("dialog")).toContainText(`${RUN_TAG} health obs without photo`);
-    await expect(page.getByRole("dialog")).toContainText("Arms curling: 50%");
+    const timeline = page.getByRole("table", { name: "Star and system timeline" });
+    const inspector = page.getByRole("complementary", { name: "Selected day" });
+    await timeline.getByRole("button", { name: /Arm curling: 50%$/ }).last().click();
+    await expect(inspector.getByText(`${RUN_TAG} health obs without photo`, { exact: true })).toBeVisible();
+    await expect(inspector.getByText("50%", { exact: true })).toBeVisible();
     expect(attachments).toHaveLength(0);
   });
 
@@ -994,9 +997,13 @@ test.describe("e2e smoke", () => {
     expect(blank?.issues).toEqual(["spine_drop"]);
     expect(blank?.spine_count).toBeNull();
 
+    await page.setViewportSize({ width: 1280, height: 900 });
     await gotoHydrated(page, `/protected/iseau?star=${starAnimalId}`);
-    await page.getByRole("button", { name: `Health observations for ${starName}:` }).click();
-    await expect(page.getByRole("dialog")).toContainText("Spines found: 3");
+    const timeline = page.getByRole("table", { name: "Star and system timeline" });
+    const inspector = page.getByRole("complementary", { name: "Selected day" });
+    await timeline.getByRole("button", { name: /Spines found: 3$/ }).last().click();
+    await expect(inspector.getByText(`${RUN_TAG} health obs spines counted`, { exact: true })).toBeVisible();
+    await expect(inspector.getByText("3", { exact: true })).toBeVisible();
   });
 
   test("one maintenance submission creates one row with the selected task_type", async ({
