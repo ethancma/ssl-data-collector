@@ -47,7 +47,8 @@ Not in the backup, because they live elsewhere:
      cannot be shortened, so check the number.
    - A custom lifecycle rule that hides files 90 days after upload and deletes them
      1 day after hiding.
-4. **Application key.** Create a **Read and Write** key limited to that bucket. The
+4. **Application key.** Create a key limited to that bucket with only the
+   `listBuckets,writeFiles` capabilities, so CI can upload but not read or delete. The
    master key does not work with the S3 API and must not be used in CI.
 5. **GitHub environment.** Create the `production-backups` environment, restricted to
    `main`, with no required reviewers (scheduled jobs cannot wait for approval).
