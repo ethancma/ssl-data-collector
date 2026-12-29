@@ -197,6 +197,32 @@ test("the seven-day timeline uses Pacific dates across the fall clock change", (
   assert.deepEqual(days[6].records, []);
 });
 
+test("the food-check lane uses Pacific check dates independently of offer dates", () => {
+  const firstDay = Date.parse("2026-10-25T07:00:00Z");
+  const checkedAt = Date.parse("2026-10-29T07:00:00Z");
+  const offered: IseauSources["feedings"][number] = {
+    id: 1, animalId: 202, at: checkedAt - 1, food: "Krill", amount: 2, unit: "pieces",
+    status: "full", checkedAt, checkedBy: "QC", by: "Tech", notes: "", place: SECOND_PLACE,
+  };
+  const data = buildIseauData(sources({ feedings: [
+    offered,
+    { ...offered, id: 2, at: firstDay - 1, checkedAt: firstDay, checkedBy: null },
+    { ...offered, id: 3, at: firstDay - 1, checkedAt: firstDay - 1 },
+    { ...offered, id: 4, status: "unknown", checkedAt: null },
+    { ...offered, id: 5, checkedAt: null },
+    { ...offered, id: 6, status: "partial" },
+    { ...offered, id: 7, checkedAt: NOW + 1 },
+  ] }));
+  const days = timelineDays(data.stars.find((star) => star.id === 202)!, 7, data);
+  assert.deepEqual(days.flatMap(({ date, records }) => records.flatMap((record) =>
+    record.kind === "food_check" ? [[date, record.entry.id, record.entry.by]] : [])), [
+    ["2026-10-25", 2, null], ["2026-10-29", 1, "QC"],
+  ]);
+  assert.deepEqual(days.filter(({ records }) => records.some((record) =>
+    record.kind === "feeding" && record.entry.id === 1)).map(({ date }) => date), ["2026-10-28"]);
+  assert.ok(!days.some(({ records }) => records.some((record) => record.kind === "feeding" && record.entry.id === 2)));
+});
+
 test("past timelines include historical system rows only from the recorded location at each instant", () => {
   const at = daysAgo(90);
   const recent = sources();

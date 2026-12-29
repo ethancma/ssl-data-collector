@@ -58,6 +58,10 @@ function csvRows(star: Star, range: Range, data: IseauData) {
         entry.notes,
       ].filter(Boolean).join("; "),
     ]),
+    ...entries.foodChecks.map((entry) => [
+      iso(entry.at), "food_check", "", "", entry.by ?? "", entry.feeding.food,
+      `Marked eaten; offered ${iso(entry.feeding.at)}`,
+    ]),
     ...entries.water.map((entry) => [
       iso(entry.at), "water", entry.system, "", entry.by, "Water quality", waterDetails(entry.values),
     ]),

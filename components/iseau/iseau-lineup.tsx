@@ -83,7 +83,7 @@ function LineupDetail({ star, state, onBack }: { star: Star; state: IseauState; 
 }
 
 const LANES = [
-  { title: "This star", rows: ["Spines found", "Other issues", "Arm curling", "Arm drops", "Food offered", "Food remaining", "Treatments"] },
+  { title: "This star", rows: ["Spines found", "Other issues", "Arm curling", "Arm drops", "Food offered", "Food check", "Treatments"] },
   { title: "System", rows: ["Chemical additions", "Temperature", "Water out of range"] },
 ] as const;
 type Lane = (typeof LANES)[number]["rows"][number];
@@ -97,6 +97,7 @@ function subscribeToWidth(callback: () => void) {
   return () => query.removeEventListener("change", callback);
 }
 const recordKey = (record: TimelineRecord) => `${record.kind}-${record.entry.id}`;
+const isStarRecord = (record: TimelineRecord) => record.kind === "food_check" || "place" in record.entry;
 const dayLabel = (date: string, options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) =>
   formatPacificDateTime(`${date}T12:00:00Z`, options);
 const clockLabel = (at: number) => formatPacificDateTime(new Date(at), { timeStyle: "short" });
@@ -126,6 +127,7 @@ function markers(record: TimelineRecord, data: IseauData): Partial<Record<Lane, 
       const { amount, unit, food } = record.entry;
       return { "Food offered": amount === null ? food : `${quantity(amount, unit === "pieces" ? "pc" : unit)} ${food}` };
     }
+    case "food_check": return { "Food check": `${record.entry.feeding.food} eaten` };
     case "treatment": return { Treatments: record.entry.type };
     case "chemical": return { "Chemical additions": record.entry.name };
     case "temperature": return { Temperature: record.entry.celsius.toFixed(1) };
@@ -141,6 +143,7 @@ function recordTitle(record: TimelineRecord) {
   switch (record.kind) {
     case "health": return "Health observation";
     case "feeding": return `Food offered: ${record.entry.food}`;
+    case "food_check": return `Food check: ${record.entry.feeding.food}`;
     case "treatment": return `Treatment: ${record.entry.type}`;
     case "chemical": return `Chemical addition: ${record.entry.name}`;
     case "temperature": return "System temperature";
@@ -150,7 +153,7 @@ function recordTitle(record: TimelineRecord) {
 
 function RecordDetail({ record, data, historyHref }: { record: TimelineRecord; data: IseauData; historyHref: string }) {
   const { entry } = record;
-  const location = "place" in entry ? `${entry.place.tank} in ${entry.place.system}` : entry.system;
+  const location = "place" in entry ? `${entry.place.tank} in ${entry.place.system}` : "system" in entry ? entry.system : null;
   const period = record.kind === "health" ? record.entry.period : record.kind === "temperature" ? "AM" : null;
   const notes = record.kind === "chemical" ? record.entry.reason : "notes" in entry ? entry.notes : "";
   let fields: [string, string][] = [];
@@ -166,6 +169,12 @@ function RecordDetail({ record, data, historyHref }: { record: TimelineRecord; d
     case "feeding":
       fields = [["Amount", record.entry.amount === null ? "Not recorded" : quantity(record.entry.amount, record.entry.unit)]];
       break;
+    case "food_check": {
+      const { feeding } = record.entry;
+      fields = [["Result", "Marked eaten"], ["Offered", dateLabel(feeding.at, true)],
+        ["Amount offered", feeding.amount === null ? "Not recorded" : quantity(feeding.amount, feeding.unit)]];
+      break;
+    }
     case "treatment": {
       const { amount, amountUnit, concentration, concentrationUnit } = record.entry;
       if (amount !== null) fields.push(["Amount", quantity(amount, amountUnit)]);
@@ -185,7 +194,7 @@ function RecordDetail({ record, data, historyHref }: { record: TimelineRecord; d
   return <div className="space-y-2 rounded-2xl bg-background p-3 text-left">
     <h3 className="break-words text-sm font-semibold">{recordTitle(record)}</h3>
     <p className="text-xs text-muted-foreground"><time dateTime={new Date(entry.at).toISOString()}>{dateLabel(entry.at, true)}</time>
-      {period && ` · ${period}`} · {location} · Recorded by {entry.by}</p>
+      {period && ` · ${period}`}{location && ` · ${location}`}{entry.by && ` · Recorded by ${entry.by}`}</p>
     {record.kind === "health" && <p className="text-sm"><SeverityLabel severity={record.entry.severity} /></p>}
     {record.kind === "water" && <p className="text-xs text-muted-foreground">{actionable.length
       ? `${flags.length} of ${actionable.length} readings with targets out of range`
@@ -213,7 +222,7 @@ function RecordDetail({ record, data, historyHref }: { record: TimelineRecord; d
 function StarTimeline({ star, state }: { star: Star; state: IseauState }) {
   const wide = useSyncExternalStore(subscribeToWidth, isWide, isNarrowServer);
   const days = useMemo(() => timelineDays(star, state.range, state.data), [star, state.range, state.data]);
-  const [selectedDate, setDate] = useState(() => days.findLast(({ records }) => records.some((record) => "place" in record.entry))?.date ?? days.at(-1)!.date);
+  const [selectedDate, setDate] = useState(() => days.findLast(({ records }) => records.some(isStarRecord))?.date ?? days.at(-1)!.date);
   const [picked, setPicked] = useState<{ key: string; row?: Lane } | null>(null);
   const index = Math.max(0, days.findIndex((day) => day.date === selectedDate));
   const day = days[index];
@@ -223,7 +232,7 @@ function StarTimeline({ star, state }: { star: Star; state: IseauState }) {
   const start = Math.max(0, end - pageSize);
   const visible = days.slice(start, end);
   const active = day.records.find((record) => recordKey(record) === picked?.key) ??
-    (wide ? day.records.find((record) => "place" in record.entry) ?? day.records[0] : undefined);
+    (wide ? day.records.find(isStarRecord) ?? day.records[0] : undefined);
   const activeKey = active && recordKey(active);
   const activeRow = picked?.row ?? (wide && active
     ? LANES.flatMap(({ rows }) => [...rows]).find((row) => markers(active, state.data)[row])
@@ -284,7 +293,7 @@ function StarTimeline({ star, state }: { star: Star; state: IseauState }) {
                 <th scope="row" className="py-2 pr-1 text-left font-medium">
                   {row}
                   {row === "Temperature" && <span className="block font-normal text-muted-foreground">AM · °C</span>}
-                  {row === "Food remaining" && <span className="block font-normal text-muted-foreground">Not tracked yet</span>}
+                  {row === "Food check" && <span className="block font-normal text-muted-foreground">Marked eaten</span>}
                 </th>
                 {markedDays.map(({ date: dayDate, records }) => <td key={dayDate} className={cn("p-0.5", dayDate === date && "bg-foreground/5")}>
                   <div className="flex flex-col items-center gap-1">
@@ -299,7 +308,7 @@ function StarTimeline({ star, state }: { star: Star; state: IseauState }) {
                         className={cn("min-h-8 min-w-7 max-w-full rounded-md bg-background px-1 py-1 text-center text-xs font-medium leading-tight tabular-nums [overflow-wrap:anywhere] hover:bg-accent", focusClass,
                           row === "Water out of range" && "bg-amber-500/15 text-amber-800 dark:text-amber-300",
                           row === "Arm drops" && "bg-red-500/10 text-red-800 dark:text-red-300",
-                          row === "Food offered" && "bg-teal-500/10 text-teal-800 dark:text-teal-300",
+                          (row === "Food offered" || row === "Food check") && "bg-teal-500/10 text-teal-800 dark:text-teal-300",
                           row === "Treatments" && "bg-blue-500/10 text-blue-800 dark:text-blue-300",
                           selected && "ring-1 ring-inset ring-foreground")}>{text}</button>;
                     })}

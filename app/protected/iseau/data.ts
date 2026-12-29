@@ -50,6 +50,8 @@ type FeedingRow = {
   // PostgREST returns one object for this many-to-one embed; the untyped client infers an array.
   food_catalog: FoodRow | FoodRow[] | null;
   consumption_status: string | null;
+  consumption_checked_at: string | null;
+  consumption_recorder_initials: string | null;
   notes: string | null;
   recorded_by: number;
 };
@@ -269,10 +271,10 @@ export async function fetchIseauData(): Promise<
       supabase
         .from("feeding_logs")
         .select(
-          "id, animal_id, tank_id, fed_at, amount_value, food_catalog(name, default_unit), consumption_status, notes, recorded_by",
+          "id, animal_id, tank_id, fed_at, amount_value, food_catalog(name, default_unit), consumption_status, consumption_checked_at, consumption_recorder_initials, notes, recorded_by",
         )
         .in("animal_id", candidateIds)
-        .gte("fed_at", since)
+        .or(`fed_at.gte.${since},consumption_checked_at.gte.${since}`)
         .order("fed_at")
         .order("id")
         .range(from, to),
@@ -457,6 +459,8 @@ export async function fetchIseauData(): Promise<
             row.consumption_status === "none"
               ? row.consumption_status
               : "unknown",
+          checkedAt: row.consumption_checked_at === null ? null : Date.parse(row.consumption_checked_at),
+          checkedBy: row.consumption_recorder_initials,
           notes: row.notes ?? "",
           by: recorder(row.recorded_by),
           place: getPlace(row.tank_id),

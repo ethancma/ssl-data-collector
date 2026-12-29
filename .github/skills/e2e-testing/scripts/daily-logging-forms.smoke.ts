@@ -6,6 +6,7 @@
  * Extend this file when changing one of those forms; see ../SKILL.md for the full
  * procedure and ../references/test-accounts.md for which accounts to use.
  */
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import { formatPacificDateTime } from "../../../../lib/pacific-date-time";
 import {
@@ -47,6 +48,7 @@ test.describe("ISeaU patient classification", () => {
   test.describe.configure({ mode: "serial" });
 
   const tag = `${RUN_TAG}-iseau`;
+  const foodCheckNote = `${tag} consumption observation`;
   const names = ["current", "recovered", "past", "healthy"].map((kind) => `${tag}-${kind}`);
   const animalIds: number[] = [];
   const observationIds: number[] = [];
@@ -90,10 +92,14 @@ test.describe("ISeaU patient classification", () => {
   });
 
   test.afterAll(() => {
-    if (observationIds.length) dbQuery(`delete from core.health_observations
-      where id in (${observationIds.join(",")}) and notes = ${sqlLiteral(tag)} returning id`);
-    if (animalIds.length) dbQuery(`delete from core.animals
-      where id in (${animalIds.join(",")}) and name in (${names.map(sqlLiteral).join(",")}) returning id`);
+    if (animalIds.length) {
+      dbQuery(`delete from core.health_observations where animal_id in (${animalIds.join(",")})
+        and notes in (${[tag, foodCheckNote, `${tag} roster`].map(sqlLiteral).join(",")})`);
+      dbQuery(`delete from core.feeding_logs
+        where animal_id in (${animalIds.join(",")}) and notes = ${sqlLiteral(tag)}`);
+      dbQuery(`delete from core.animals
+        where id in (${animalIds.join(",")}) and name in (${names.map(sqlLiteral).join(",")}) returning id`);
+    }
     if (tankId !== undefined) {
       expect(dbQuery(`delete from core.tanks where id = ${tankId}
         and name = ${sqlLiteral(tag)} and not exists
@@ -170,7 +176,7 @@ test.describe("ISeaU patient classification", () => {
     expect(csv).toContain(tag);
     expect(csv).toContain('"chemical_addition"');
     expect(csv).toContain("Timeline buffer");
-    expect(csv).not.toContain("Food remaining");
+    expect(csv).not.toContain('"food_check"');
     expect(csv).not.toContain('"sample"');
   });
 
@@ -230,6 +236,67 @@ test.describe("ISeaU patient classification", () => {
 
     await gotoHydrated(page, `/protected/iseau?star=${animalIds[0]}`);
     await expect(otherIssues.getByRole("button")).toHaveText("B F L");
+  });
+
+  test("ISeaU shows food marked eaten by a volunteer on the health observation date", async ({ page }) => {
+    const animalId = animalIds[0];
+    const offeredAt = `${daysAgoDateString(1)}T20:00:00Z`;
+    const insertFeeding = (amount: number) => Number(dbQuery(`insert into core.feeding_logs
+      (animal_id, tank_id, food_catalog_id, amount_value, fed_at, notes, recorded_by)
+      select ${animalId}, ${tankId}, food.id, ${amount}, ${sqlLiteral(offeredAt)}, ${sqlLiteral(tag)}, observation.recorded_by
+      from core.food_catalog food, core.health_observations observation
+      where food.name = 'Krill' and food.is_active and observation.id = ${observationIds[0]} returning id`)[0].id);
+    const eatenId = insertFeeding(2);
+    const keptId = insertFeeding(1);
+    const foodBox = (id: number) => page.locator(`#health-observation-${animalId}-food-${id}`);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await loginAs(page, VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    await gotoHydrated(page, `/protected/daily-operations?type=health-observation&system=${systemId}`);
+    await expect(foodBox(eatenId)).toBeVisible();
+    await expect(foodBox(eatenId)).not.toBeChecked();
+    await foodBox(keptId).check();
+    await page.getByLabel("Your initials (optional)", { exact: true }).fill("QC");
+    await healthRow(page, animalId).getByLabel("Notes").fill(foodCheckNote);
+    await reviewRemainingHealthRows(page, tag);
+    await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+    await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
+
+    const [eaten] = dbQuery(`select consumption_status, consumption_checked_at, consumption_recorder_initials,
+      consumption_checked_at = observed_at as checked_at_observation
+      from core.feeding_logs join core.health_observations using (animal_id)
+      where feeding_logs.id = ${eatenId} and health_observations.notes = ${sqlLiteral(foodCheckNote)}`);
+    expect(eaten).toMatchObject({
+      consumption_status: "full", consumption_recorder_initials: "QC", checked_at_observation: true,
+    });
+    expect(dbQuery(`select consumption_status, consumption_checked_at from core.feeding_logs where id = ${keptId}`))
+      .toEqual([{ consumption_status: null, consumption_checked_at: null }]);
+
+    const dayLabel = (time: string) => formatPacificDateTime(time, { month: "short", day: "numeric" });
+    const checkDate = dayLabel(String(eaten.consumption_checked_at));
+    await gotoHydrated(page, `/protected/iseau?star=${animalId}`);
+    const timeline = page.getByRole("table", { name: "Star and system timeline" });
+    await expect(timeline.getByRole("button", { name: new RegExp(`^${dayLabel(offeredAt)}, Food offered: .*Krill$`) })).toHaveCount(2);
+    await expect(timeline.getByRole("row", { name: /^Food check/ }).getByRole("button")).toHaveCount(1);
+    const marker = timeline.getByRole("button", { name: `${checkDate}, Food check: Krill eaten`, exact: true });
+    await marker.click();
+    const inspector = page.getByRole("complementary", { name: "Selected day" });
+    await expect(inspector.getByRole("heading", { name: "Food check: Krill" })).toBeVisible();
+    await expect(inspector.getByText("Marked eaten", { exact: true })).toBeVisible();
+    await expect(inspector.getByText(/Recorded by QC$/)).toBeVisible();
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: `Export ${names[0]} as CSV`, exact: true }).click();
+    const csv = await readFile(await (await downloading).path(), "utf8");
+    const checkRows = csv.split("\r\n").filter((line) => line.includes('"food_check"'));
+    expect(checkRows).toEqual([
+      `"${names[0]}","${new Date(String(eaten.consumption_checked_at)).toISOString()}","food_check","","","QC","Krill","Marked eaten; offered ${new Date(offeredAt).toISOString()}"`,
+    ]);
+
+    await page.setViewportSize({ width: 375, height: 900 });
+    await gotoHydrated(page, `/protected/iseau?star=${animalId}`);
+    await marker.click();
+    await expect(marker).toHaveAttribute("aria-expanded", "true");
+    await expect(timeline.getByRole("heading", { name: "Food check: Krill" })).toBeVisible();
   });
 });
 

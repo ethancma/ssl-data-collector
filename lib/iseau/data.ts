@@ -55,10 +55,13 @@ type FeedingRecord = {
   amount: number | null;
   unit: string | null;
   status: FeedingStatus;
+  checkedAt: number | null;
+  checkedBy: string | null;
   notes: string;
   by: string;
   place: Place;
 };
+type FoodCheckRecord = { id: number; at: number; by: string | null; feeding: FeedingRecord };
 export type WaterRecord = {
   id: number;
   at: number;
@@ -290,6 +293,11 @@ export function starTimelineData(star: Star, range: Range, data: IseauData) {
     health: star.health.filter(within),
     treatments: star.treatments.filter(within),
     feedings: star.feedings.filter(within),
+    foodChecks: star.feedings.flatMap((feeding): FoodCheckRecord[] => {
+      const { checkedAt, checkedBy } = feeding;
+      if (feeding.status !== "full" || checkedAt === null || !within({ at: checkedAt })) return [];
+      return [{ id: feeding.id, at: checkedAt, by: checkedBy, feeding }];
+    }),
     water: data.water.filter(systemEntry),
     temperatures: data.temperatures.filter(systemEntry),
     chemicals: data.chemicals.filter(systemEntry),
@@ -299,6 +307,7 @@ export function starTimelineData(star: Star, range: Range, data: IseauData) {
 export type TimelineRecord =
   | { kind: "health"; entry: HealthRecord }
   | { kind: "feeding"; entry: FeedingRecord }
+  | { kind: "food_check"; entry: FoodCheckRecord }
   | { kind: "treatment"; entry: TreatmentRecord }
   | { kind: "chemical"; entry: ChemicalRecord }
   | { kind: "temperature"; entry: TemperatureRecord }
@@ -310,6 +319,7 @@ export function timelineDays(star: Star, range: Range, data: IseauData) {
   const ordered: TimelineRecord[] = [
     ...entries.health.map((entry) => ({ kind: "health" as const, entry })),
     ...entries.feedings.map((entry) => ({ kind: "feeding" as const, entry })),
+    ...entries.foodChecks.map((entry) => ({ kind: "food_check" as const, entry })),
     ...entries.treatments.map((entry) => ({ kind: "treatment" as const, entry })),
     ...entries.chemicals.map((entry) => ({ kind: "chemical" as const, entry })),
     ...entries.temperatures.map((entry) => ({ kind: "temperature" as const, entry })),

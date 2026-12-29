@@ -75,5 +75,8 @@ water flags. Wide screens pair seven date columns with a day inspector; narrower
 screens show four columns and open record details below the selected row. Keep
 blank cells neutral and use text, not color alone, to identify each marker. The
 Other issues row shows only recorded balding (B), flattening (F), and lesions (L).
+Food offered uses the feeding date. Food check shows only food marked eaten, on
+the recorded check date. Open feedings do not produce a marker or imply how
+much food remains.
 On narrow screens, records without a marker are listed under Additional records
 for the selected day.
