@@ -69,16 +69,18 @@ encrypted, so the drive is not sensitive. Keep at least the last three months.
 
 ### Get and check a backup
 
-On an access-controlled machine with `age`:
+On an access-controlled machine with `age`, save the private key from the password
+manager to `~/ssl-backup.key`, then:
 
 ```sh
-age --decrypt --identity ssl-backup.key --output backup.tar.gz <date>/<run>.tar.gz.age
-mkdir backup && tar -xzf backup.tar.gz -C backup && cd backup
-shasum -a 256 database/*.sql   # compare with databaseDumps in manifest.json
+age --decrypt --identity ~/ssl-backup.key --output ~/ssl-restore.tar.gz <downloaded>.tar.gz.age
+mkdir -m 700 ~/ssl-restore && tar -xzf ~/ssl-restore.tar.gz -C ~/ssl-restore
+(cd ~/ssl-restore && shasum -a 256 database/*.sql)   # compare with databaseDumps in manifest.json
 ```
 
-Decrypted files contain account emails and password hashes. Keep them out of the repo
-and delete them when done.
+Decrypted files contain account emails and password hashes. Keep them out of the repo.
+When done, delete `~/ssl-restore`, `~/ssl-restore.tar.gz`, and `~/ssl-backup.key`.
+Run the remaining commands from the repository checkout.
 
 ### Restore into local Docker
 
@@ -111,7 +113,7 @@ Use this for drills, for finding lost rows, and before any Production repair. Th
      -c "set session_replication_role = replica" \
      -c "do \$\$ declare t text; begin for t in select format('%I.%I', schemaname, tablename) from pg_tables where schemaname in ('core', 'public') loop execute 'truncate ' || t || ' cascade'; end loop; end \$\$" \
      -c "delete from storage.buckets" \
-     -f - < database/data.sql
+     -f - < ~/ssl-restore/database/data.sql
    ```
 
 4. Check the restore against `manifest.json` with the row-count query under
@@ -185,8 +187,8 @@ The steps match the local restore, aimed at a new hosted project.
 
 3. Load the data with the step 3 command from the local restore. Replace
    `docker exec -i … psql "postgresql://…"` with `psql "<new session pooler URL>"`
-   (Postgres 17 client, for example `brew install libpq`), and `-f - < database/data.sql`
-   with `-f database/data.sql`.
+   (Postgres 17 client, for example `brew install libpq`), and
+   `-f - < ~/ssl-restore/database/data.sql` with `-f ~/ssl-restore/database/data.sql`.
 4. In the dashboard, re-enter the hand-recorded settings: Auth URLs, Google OAuth
    (reuse the same client so Google sign-ins keep working), SMTP, and the custom access
    token hook. Existing passwords keep working because their hashes are restored.

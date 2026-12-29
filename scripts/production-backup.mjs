@@ -128,8 +128,25 @@ async function createDatabaseDumps(workspace, dbUrl, secrets) {
   return { records, rowCounts };
 }
 
+async function readMigrations(dbUrl) {
+  const db = new pg.Client({
+    connectionString: dbUrl,
+    ssl: { ca: await readFile(SUPABASE_CA_PATH, "utf8"), rejectUnauthorized: true },
+    connectionTimeoutMillis: 15_000,
+  });
+  await db.connect();
+  try {
+    const result = await db.query(
+      "select version from supabase_migrations.schema_migrations order by version",
+    );
+    return result.rows.map((row) => row.version);
+  } finally {
+    await db.end();
+  }
+}
+
+// The CI key can only upload, so integrity rests on B2 checking Content-MD5.
 async function upload(encryptedFile, config, secrets) {
-  const size = (await stat(encryptedFile)).size;
   const sha256 = await sha256File(encryptedFile);
   const key = `${config.date}/${config.runId}.tar.gz.age`;
   const endpoint = `https://s3.${config.region}.backblazeb2.com`;
@@ -155,28 +172,6 @@ async function upload(encryptedFile, config, secrets) {
     ],
     secrets,
   );
-
-  const head = JSON.parse(
-    await run(
-      "aws",
-      [
-        "s3api",
-        "head-object",
-        "--bucket",
-        config.bucket,
-        "--key",
-        key,
-        "--endpoint-url",
-        endpoint,
-        "--output",
-        "json",
-      ],
-      secrets,
-    ),
-  );
-  if (Number(head.ContentLength) !== size || head.Metadata?.sha256 !== sha256) {
-    throw new Error("Uploaded B2 object does not match the local encrypted archive.");
-  }
   return key;
 }
 
@@ -213,21 +208,10 @@ async function main() {
   const encryptedPath = `${archivePath}.age`;
 
   try {
+    const migrations = await readMigrations(dbUrl);
     const database = await createDatabaseDumps(workspace, dbUrl, secrets);
-
-    const db = new pg.Client({
-      connectionString: dbUrl,
-      ssl: { ca: await readFile(SUPABASE_CA_PATH, "utf8"), rejectUnauthorized: true },
-      connectionTimeoutMillis: 15_000,
-    });
-    await db.connect();
-    let migrations;
-    try {
-      migrations = (
-        await db.query("select version from supabase_migrations.schema_migrations order by version")
-      ).rows.map((row) => row.version);
-    } finally {
-      await db.end();
+    if ((await readMigrations(dbUrl)).join() !== migrations.join()) {
+      throw new Error("Migrations changed while dumping; run the backup again.");
     }
 
     const manifest = {
@@ -250,7 +234,7 @@ async function main() {
     await run("age", ["--encrypt", "--recipient", recipient, "--output", encryptedPath, archivePath], secrets);
     await chmod(encryptedPath, 0o600);
     const key = await upload(encryptedPath, config, secrets);
-    console.log(`Encrypted backup uploaded and verified: ${key}`);
+    console.log(`Encrypted backup uploaded: ${key}`);
   } finally {
     await rm(workspace, { recursive: true, force: true });
     await rm(archivePath, { force: true });
