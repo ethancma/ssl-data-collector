@@ -87,7 +87,7 @@ const LANES = [
   { title: "System", rows: ["Chemical additions", "Temperature", "Water out of range"] },
 ] as const;
 type Lane = (typeof LANES)[number]["rows"][number];
-const ISSUE_CHIPS = [["balding", "B"], ["flattening", "F"], ["lesion", "L"], ["other", "Other"]] as const;
+const ISSUE_CHIPS = [["balding", "B"], ["flattening", "F"], ["lesion", "L"]] as const;
 const TIMELINE_WIDE = "(min-width: 1280px)";
 const isWide = () => window.matchMedia(TIMELINE_WIDE).matches;
 const isNarrowServer = () => false;
@@ -120,7 +120,6 @@ function markers(record: TimelineRecord, data: IseauData): Partial<Record<Lane, 
       if (issues.includes("arm_drop")) result["Arm drops"] = "Drop";
       const other = ISSUE_CHIPS.filter(([issue]) => issues.includes(issue)).map(([, chip]) => chip).join(" ");
       if (other) result["Other issues"] = other;
-      if (!Object.keys(result).length) result["Other issues"] = "Check";
       return result;
     }
     case "feeding": {

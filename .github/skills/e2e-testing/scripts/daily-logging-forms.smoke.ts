@@ -70,10 +70,11 @@ test.describe("ISeaU patient classification", () => {
     for (const [patient, days, severity] of [
       [0, 1, 2], [1, 10, 2], [1, 1, 1], [2, 90, 2], [2, 1, 1], [3, 1, 1],
     ]) {
+      const issues = patient === 0 ? ["balding", "flattening", "lesion", "other"] : [];
       observationIds.push(Number(dbQuery(`insert into core.health_observations
-        (animal_id, tank_id, observed_at, severity, notes, recorded_by)
+        (animal_id, tank_id, observed_at, severity, issues, notes, recorded_by)
         values (${animalIds[patient]}, ${tankId}, statement_timestamp() - interval '${days} days',
-          ${severity}, ${sqlLiteral(tag)}, ${Number(prerequisites.profile_id)})
+          ${severity}, array[${issues.map(sqlLiteral).join(", ")}]::text[], ${sqlLiteral(tag)}, ${Number(prerequisites.profile_id)})
         returning id`)[0].id));
     }
     dbQuery(`insert into core.water_quality_target_ranges (system_id, parameter_key, min_value, max_value)
@@ -184,6 +185,9 @@ test.describe("ISeaU patient classification", () => {
     await gotoHydrated(page, `/protected/iseau?star=${animalIds[1]}`);
     const timeline = page.getByRole("table", { name: "Star and system timeline" });
     const inspector = page.getByRole("complementary", { name: "Selected day" });
+    const otherIssues = timeline.getByRole("row", { name: /^Other issues/ });
+    await expect(otherIssues.getByRole("button")).toHaveCount(0);
+    await expect(inspector.getByRole("button", { name: /Health observation/ })).toBeVisible();
     const date = timeline.getByRole("button", { name: dateName, exact: true });
     const flag = timeline.getByRole("button", { name: /Water out of range: Sal ↑/ });
     const initialDate = timeline.locator("thead button[aria-pressed=true]");
@@ -211,6 +215,9 @@ test.describe("ISeaU patient classification", () => {
     await expect(timeline.getByText(`${tag} water`, { exact: true })).toBeVisible();
     await date.click();
     await expect(timeline.getByText(`${tag} water`, { exact: true })).toHaveCount(0);
+
+    await gotoHydrated(page, `/protected/iseau?star=${animalIds[0]}`);
+    await expect(otherIssues.getByRole("button")).toHaveText("B F L");
   });
 });
 
