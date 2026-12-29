@@ -68,3 +68,9 @@ severity hues (status: teal on track, amber worth a look, coral needs attention)
 sentence headline under its title, its table on a `Tile`, filters as pills and `rounded-full`
 menus, and amber for out-of-range water readings. Don't copy
 this scale to other pages without updating this section.
+
+The ISeaU star detail uses an aligned Pacific-date timeline: quiet neutral rows, one
+highlighted date column, and semantic accents for arm drops, food, treatments, and
+water flags. Wide screens pair seven date columns with a day inspector; narrower
+screens show four columns and open record details below the selected row. Keep
+blank cells neutral and use text, not color alone, to identify each marker.

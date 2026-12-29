@@ -8,11 +8,11 @@ import {
   recentWater,
   starData,
   targetFor,
+  waterRangeStatus as bandNote,
   type IseauData,
   type Parameter,
   type Range,
   type Star,
-  type TargetRange,
 } from "@/lib/iseau/data";
 import { cn } from "@/lib/utils";
 import { getPacificDateString } from "@/lib/pacific-date-time";
@@ -76,12 +76,6 @@ function TimelineStrip({ items, start, end, label }: { items: { t: number; tone:
   </span>;
 }
 
-function bandNote(target: TargetRange | null, value: number) {
-  if (!target) return null;
-  return target.max !== null && value > target.max ? "above"
-    : target.min !== null && value < target.min ? "below"
-      : null;
-}
 function formatValue(parameter: Parameter, value: number | null) {
   if (value === null) return "No reading";
   const unit = WATER_QUALITY_PARAMS.find((entry) => entry.key === parameter)?.unit ?? null;
@@ -309,15 +303,6 @@ export function SectionBox({ id, star, range, data, onOpen, className }: Props &
     <span className="block"><span className="block text-4xl font-semibold tabular-nums tracking-tight">{summary.value}</span><span className="mt-1 block text-sm text-muted-foreground">{summary.caption}</span></span>
     <span className="block"><SectionPreview id={id} data={data} star={star} range={range} /></span>
   </button>;
-}
-
-const BENTO_SPAN: Record<SectionId, string> = {
-  health: "lg:col-span-4", water: "lg:col-span-2", temperature: "lg:col-span-2", treatments: "lg:col-span-2", feeding: "lg:col-span-2",
-};
-export function SectionBoxes({ star, range, data, onOpen }: Props & { onOpen: (id: SectionId) => void }) {
-  return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-    {SECTIONS.map(({ id }) => <SectionBox key={id} data={data} id={id} star={star} range={range} onOpen={() => onOpen(id)} className={BENTO_SPAN[id]} />)}
-  </div>;
 }
 
 export function SectionSheet({ id, star, range, data, onClose }: Props & { id: SectionId; onClose: () => void }) {

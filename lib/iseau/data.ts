@@ -4,9 +4,11 @@ import {
   type HealthIssueType,
   type WaterQualityParameter,
 } from "@/lib/config/reference-data";
+import { addPacificCalendarDays, pacificDateKey, pacificDayBoundaryToIso } from "@/lib/pacific-date-time";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const RANGES = [7, 14, 30, 60] as const;
+const MAX_RANGE = RANGES[RANGES.length - 1];
 export type Range = (typeof RANGES)[number];
 export type Parameter = WaterQualityParameter;
 type Issue = HealthIssueType;
@@ -21,6 +23,7 @@ export type HealthRecord = {
   id: number;
   animalId: number;
   at: number;
+  period: "AM" | "PM" | null;
   severity: number;
   issues: Issue[];
   spineCount: number | null;
@@ -63,6 +66,7 @@ export type WaterRecord = {
   system: string;
   by: string;
   values: Record<Parameter, number | null>;
+  notes: string;
 };
 export type TemperatureRecord = {
   id: number;
@@ -72,9 +76,21 @@ export type TemperatureRecord = {
   by: string;
   celsius: number;
 };
+type ChemicalRecord = {
+  id: number;
+  at: number;
+  systemId: number;
+  system: string;
+  by: string;
+  name: string;
+  amount: number;
+  unit: string;
+  reason: string;
+};
 export type Star = {
   id: number;
   name: string;
+  species: string;
   location: Place;
   moves: { since: number; place: Place }[];
   health: HealthRecord[];
@@ -87,19 +103,21 @@ export type IseauData = {
   stars: Star[];
   water: WaterRecord[];
   temperatures: TemperatureRecord[];
+  chemicals: ChemicalRecord[];
   targetsBySystem: Record<number, Record<Parameter, TargetRange | null>>;
 };
 
 export type IseauSources = {
   now: number;
   systems: IseauSystem[];
-  animals: { id: number; name: string; location: Place; updatedAt: string }[];
+  animals: { id: number; name: string; species: string; location: Place; updatedAt: string }[];
   locationSnapshots: { animalId: number; at: number; place: Place }[];
   health: HealthRecord[];
   treatments: TreatmentRecord[];
   feedings: FeedingRecord[];
   water: WaterRecord[];
   temperatures: TemperatureRecord[];
+  chemicals: ChemicalRecord[];
   targets: { systemId: number | null; parameter: Parameter; min: number | null; max: number | null }[];
 };
 
@@ -150,7 +168,7 @@ export function buildIseauData(sources: IseauSources): IseauData {
           place: animal.location,
         });
       }
-      return { id: animal.id, name: animal.name, location: animal.location, moves, health, treatments, feedings };
+      return { id: animal.id, name: animal.name, species: animal.species, location: animal.location, moves, health, treatments, feedings };
     })
     .filter((star) => star.health.length > 0)
     .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
@@ -182,6 +200,7 @@ export function buildIseauData(sources: IseauSources): IseauData {
     stars,
     water: sources.water.sort((a, b) => a.at - b.at || a.id - b.id),
     temperatures: sources.temperatures.sort((a, b) => a.at - b.at || a.id - b.id),
+    chemicals: sources.chemicals.sort((a, b) => a.at - b.at || a.id - b.id),
     targetsBySystem,
   };
 }
@@ -242,6 +261,65 @@ export function starData(star: Star, range: Range, data: IseauData) {
   };
 }
 
+function timelineStartDate(end: number, range: Range) {
+  return addPacificCalendarDays(pacificDateKey(new Date(end)), 1 - range);
+}
+
+export function iseauHistoryStart(now: number, observations: readonly { animal_id: number; observed_at: string }[]) {
+  const latestByAnimal = new Map<number, number>();
+  for (const { animal_id, observed_at } of observations) {
+    const time = Date.parse(observed_at);
+    if (time > (latestByAnimal.get(animal_id) ?? -Infinity)) latestByAnimal.set(animal_id, time);
+  }
+  const earliest = [...latestByAnimal.values()].reduce((end, latest) => Math.min(end, latest), now);
+  // Cover both the Pacific calendar and Compare's existing elapsed-day window.
+  const calendarStart = pacificDayBoundaryToIso(timelineStartDate(earliest, MAX_RANGE));
+  return new Date(Math.min(earliest - MAX_RANGE * DAY, Date.parse(calendarStart))).toISOString();
+}
+
+export function starTimelineData(star: Star, range: Range, data: IseauData) {
+  const end = isCurrent(star, data.now) ? data.now : Math.min(data.now, lastHealth(star).at + DAY);
+  const firstDay = timelineStartDate(end, range);
+  const start = Date.parse(pacificDayBoundaryToIso(firstDay));
+  const dates = Array.from({ length: range }, (_, index) => addPacificCalendarDays(firstDay, index));
+  const within = ({ at }: { at: number }) => at >= start && at <= end;
+  const systemEntry = (entry: { at: number; systemId: number }) =>
+    within(entry) && star.moves.findLast((move) => move.since <= entry.at)?.place.systemId === entry.systemId;
+  return {
+    dates,
+    health: star.health.filter(within),
+    treatments: star.treatments.filter(within),
+    feedings: star.feedings.filter(within),
+    water: data.water.filter(systemEntry),
+    temperatures: data.temperatures.filter(systemEntry),
+    chemicals: data.chemicals.filter(systemEntry),
+  };
+}
+
+export type TimelineRecord =
+  | { kind: "health"; entry: HealthRecord }
+  | { kind: "feeding"; entry: FeedingRecord }
+  | { kind: "treatment"; entry: TreatmentRecord }
+  | { kind: "chemical"; entry: ChemicalRecord }
+  | { kind: "temperature"; entry: TemperatureRecord }
+  | { kind: "water"; entry: WaterRecord };
+
+export function timelineDays(star: Star, range: Range, data: IseauData) {
+  const entries = starTimelineData(star, range, data);
+  const records = new Map<string, TimelineRecord[]>(entries.dates.map((date) => [date, []]));
+  const ordered: TimelineRecord[] = [
+    ...entries.health.map((entry) => ({ kind: "health" as const, entry })),
+    ...entries.feedings.map((entry) => ({ kind: "feeding" as const, entry })),
+    ...entries.treatments.map((entry) => ({ kind: "treatment" as const, entry })),
+    ...entries.chemicals.map((entry) => ({ kind: "chemical" as const, entry })),
+    ...entries.temperatures.map((entry) => ({ kind: "temperature" as const, entry })),
+    ...entries.water.map((entry) => ({ kind: "water" as const, entry })),
+  ];
+  ordered.sort((first, second) => first.entry.at - second.entry.at || first.entry.id - second.entry.id);
+  for (const record of ordered) records.get(pacificDateKey(new Date(record.entry.at)))?.push(record);
+  return entries.dates.map((date) => ({ date, records: records.get(date)! }));
+}
+
 export function lastTemperature(star: Star, data: IseauData) {
   const end = isCurrent(star, data.now) ? data.now : lastHealth(star).at + DAY;
   const systemId = locationAt(star, end).systemId;
@@ -255,4 +333,11 @@ export function recentWater(star: Star, count: number, data: IseauData) {
 
 export function targetFor(systemId: number, parameter: Parameter, data: IseauData) {
   return data.targetsBySystem[systemId]?.[parameter] ?? null;
+}
+
+export function waterRangeStatus(target: TargetRange | null, value: number | null) {
+  if (!target || value === null) return null;
+  return target.max !== null && value > target.max ? "above"
+    : target.min !== null && value < target.min ? "below"
+      : null;
 }

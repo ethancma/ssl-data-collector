@@ -5,9 +5,12 @@ import {
   buildIseauData,
   compareIds,
   isCurrent,
+  iseauHistoryStart,
   starsFor,
   starData,
   targetFor,
+  timelineDays,
+  waterRangeStatus,
   type HealthRecord,
   type IseauSources,
   type Place,
@@ -30,6 +33,7 @@ const health = (
   id,
   animalId,
   at: daysAgo(days),
+  period: null,
   severity,
   issues: ["lesion"],
   spineCount: null,
@@ -47,6 +51,7 @@ function sources(overrides: Partial<IseauSources> = {}): IseauSources {
     systemId: place.systemId,
     system: place.system,
     by: "Tech",
+    notes: "",
     values: {
       ph: 8,
       salinity: null,
@@ -71,9 +76,9 @@ function sources(overrides: Partial<IseauSources> = {}): IseauSources {
     now: NOW,
     systems: [{ id: 10, name: "System 1" }, { id: 20, name: "System 2" }],
     animals: [
-      { id: 101, name: "Past patient", location: FIRST_PLACE, updatedAt: new Date(daysAgo(90)).toISOString() },
-      { id: 202, name: "Current patient", location: SECOND_PLACE, updatedAt: new Date(daysAgo(10)).toISOString() },
-      { id: 303, name: "Healthy star", location: FIRST_PLACE, updatedAt: new Date(daysAgo(1)).toISOString() },
+      { id: 101, name: "Past patient", species: "Sea star", location: FIRST_PLACE, updatedAt: new Date(daysAgo(90)).toISOString() },
+      { id: 202, name: "Current patient", species: "Sea star", location: SECOND_PLACE, updatedAt: new Date(daysAgo(10)).toISOString() },
+      { id: 303, name: "Healthy star", species: "Sea star", location: FIRST_PLACE, updatedAt: new Date(daysAgo(1)).toISOString() },
     ],
     locationSnapshots: [
       { animalId: 202, at: daysAgo(20), place: FIRST_PLACE },
@@ -97,6 +102,7 @@ function sources(overrides: Partial<IseauSources> = {}): IseauSources {
       temperature(1, 5, FIRST_PLACE),
       temperature(2, 4, SECOND_PLACE),
     ],
+    chemicals: [],
     targets: [
       { systemId: null, parameter: "ph", min: 7.5, max: 8.5 },
       { systemId: 20, parameter: "ph", min: 7.8, max: 8.2 },
@@ -167,4 +173,65 @@ test("patient lists split by recency and compare ids discard unknowns and duplic
   assert.deepEqual(starsFor(data, "past", "all").map((star) => star.id), [101]);
   assert.deepEqual(compareIds("101,101,nope,202", data), ["101", "202"]);
   assert.deepEqual(compareIds(null, data), ["202", "101"]);
+});
+
+test("the seven-day timeline uses Pacific dates across the fall clock change", () => {
+  const now = Date.parse("2026-11-02T18:00:00Z");
+  const observations = [
+    { ...health(1, 202, 0, 2, SECOND_PLACE), at: Date.parse("2026-10-27T06:59:59Z") },
+    { ...health(2, 202, 0, 2, SECOND_PLACE), at: Date.parse("2026-10-27T07:00:00Z"), spineCount: 0 },
+    { ...health(3, 202, 0, 2, SECOND_PLACE), at: Date.parse("2026-11-01T08:30:00Z") },
+    { ...health(4, 202, 0, 2, SECOND_PLACE), at: Date.parse("2026-11-01T09:30:00Z") },
+    { ...health(5, 202, 0, 2, SECOND_PLACE), at: now + 1 },
+  ];
+  const data = buildIseauData(sources({ now, health: observations, water: [], temperatures: [] }));
+  const days = timelineDays(data.stars[0], 7, data);
+
+  assert.deepEqual(days.map(({ date }) => date), [
+    "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02",
+  ]);
+  assert.deepEqual(days[0].records, [{ kind: "health", entry: observations[1] }]);
+  assert.deepEqual(days[5].records.map(({ entry }) => entry.id), [3, 4]);
+  assert.deepEqual(days[6].records, []);
+});
+
+test("past timelines include historical system rows only from the recorded location at each instant", () => {
+  const at = daysAgo(90);
+  const recent = sources();
+  const chemical = (id: number, time: number, place: Place) => ({
+    id, at: time, systemId: place.systemId, system: place.system, by: "Tech",
+    name: "Buffer", amount: 1, unit: "g", reason: "",
+  });
+  const data = buildIseauData(sources({
+    health: [health(10, 101, 90, 2, SECOND_PLACE)],
+    animals: [{ ...recent.animals[0], location: SECOND_PLACE }],
+    locationSnapshots: [{ animalId: 101, at: at - 60 * 60 * 1000, place: FIRST_PLACE }],
+    water: [{ ...recent.water[0], at: at + 1, systemId: SECOND_PLACE.systemId, system: SECOND_PLACE.system }],
+    chemicals: [
+      chemical(1, at - 2 * 60 * 60 * 1000, FIRST_PLACE),
+      chemical(2, at - 1, FIRST_PLACE),
+      chemical(3, at + 1, FIRST_PLACE),
+      chemical(4, at + 2, SECOND_PLACE),
+    ],
+  }));
+  const day = timelineDays(data.stars[0], 14, data).find(({ records }) => records.some((record) => record.kind === "health"));
+  assert.deepEqual(day?.records.map(({ kind, entry }) => [kind, entry.id]), [
+    ["chemical", 2], ["health", 10], ["water", 1], ["chemical", 4],
+  ]);
+  assert.equal(iseauHistoryStart(NOW, [
+    { animal_id: 101, observed_at: new Date(at).toISOString() },
+    { animal_id: 101, observed_at: new Date(daysAgo(365)).toISOString() },
+    { animal_id: 202, observed_at: new Date(daysAgo(4)).toISOString() },
+  ]), new Date(daysAgo(150)).toISOString());
+});
+
+test("water flags use strict configured bounds and preserve measured zero", () => {
+  const target = { min: 7.8, max: 8.2 };
+  assert.equal(waterRangeStatus(target, 7.8), null);
+  assert.equal(waterRangeStatus(target, 8.2), null);
+  assert.equal(waterRangeStatus(target, 7.799), "below");
+  assert.equal(waterRangeStatus(target, 8.201), "above");
+  assert.equal(waterRangeStatus({ min: 0.01, max: null }, 0), "below");
+  assert.equal(waterRangeStatus(target, null), null);
+  assert.equal(waterRangeStatus(null, 0), null);
 });

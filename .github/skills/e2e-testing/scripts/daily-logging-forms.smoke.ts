@@ -49,16 +49,18 @@ test.describe("ISeaU patient classification", () => {
   const names = ["current", "recovered", "past", "healthy"].map((kind) => `${tag}-${kind}`);
   const animalIds: number[] = [];
   const observationIds: number[] = [];
+  let systemId: number | undefined;
   let tankId: number | undefined;
 
   test.beforeAll(() => {
     const prerequisites = dbQuery(`select
-      (select id from core.systems order by id limit 1) as system_id,
       (select id from core.species where category = 'star' order by id limit 1) as species_id,
       (select id from core.profiles where role = 'technician' and status = 'active' limit 1) as profile_id`)[0];
     for (const value of Object.values(prerequisites)) expect(value).not.toBeNull();
+    systemId = Number(dbQuery(`insert into core.systems (slug, name, category)
+      values (${sqlLiteral(tag)}, ${sqlLiteral(tag)}, 'quarantine') returning id`)[0].id);
     tankId = Number(dbQuery(`insert into core.tanks (system_id, name, tank_type)
-      values (${Number(prerequisites.system_id)}, ${sqlLiteral(tag)}, 'main') returning id`)[0].id);
+      values (${systemId}, ${sqlLiteral(tag)}, 'main') returning id`)[0].id);
     for (const name of names) {
       animalIds.push(Number(dbQuery(`insert into core.animals
         (tank_id, species_id, name, tracking_type, date_added)
@@ -74,6 +76,14 @@ test.describe("ISeaU patient classification", () => {
           ${severity}, ${sqlLiteral(tag)}, ${Number(prerequisites.profile_id)})
         returning id`)[0].id));
     }
+    dbQuery(`insert into core.water_quality_target_ranges (system_id, parameter_key, min_value, max_value)
+      values (${systemId}, 'salinity', 32, 35)`);
+    dbQuery(`insert into core.water_quality_readings (system_id, tested_at, salinity, notes, recorded_by)
+      values (${systemId}, statement_timestamp() - interval '2 days', 36, ${sqlLiteral(`${tag} water`)},
+        ${Number(prerequisites.profile_id)})`);
+    dbQuery(`insert into core.chemical_additions (system_id, added_at, chemical_name, amount, unit, reason, recorded_by)
+      values (${systemId}, statement_timestamp() - interval '2 days', 'Timeline buffer', 2, 'g',
+        ${sqlLiteral(`${tag} chemical`)}, ${Number(prerequisites.profile_id)})`);
   });
 
   test.afterAll(() => {
@@ -85,6 +95,12 @@ test.describe("ISeaU patient classification", () => {
       expect(dbQuery(`delete from core.tanks where id = ${tankId}
         and name = ${sqlLiteral(tag)} and not exists
           (select 1 from core.animals where tank_id = ${tankId}) returning id`)).toHaveLength(1);
+    }
+    if (systemId !== undefined) {
+      dbQuery(`delete from core.chemical_additions where system_id = ${systemId} and reason = ${sqlLiteral(`${tag} chemical`)}`);
+      dbQuery(`delete from core.water_quality_readings where system_id = ${systemId} and notes = ${sqlLiteral(`${tag} water`)}`);
+      dbQuery(`delete from core.water_quality_target_ranges where system_id = ${systemId} and parameter_key = 'salinity'`);
+      expect(dbQuery(`delete from core.systems where id = ${systemId} and slug = ${sqlLiteral(tag)} returning id`)).toHaveLength(1);
     }
     expect(dbQuery(`select id from core.animals where name in (${names.map(sqlLiteral).join(",")})`)).toHaveLength(0);
   });
@@ -148,7 +164,53 @@ test.describe("ISeaU patient classification", () => {
     expect(csv).toContain("Severity 2");
     expect(csv).toContain("Severity 1");
     expect(csv).toContain(tag);
+    expect(csv).toContain('"chemical_addition"');
+    expect(csv).toContain("Timeline buffer");
+    expect(csv).not.toContain("Food remaining");
     expect(csv).not.toContain('"sample"');
+  });
+
+  test("timeline dates and water flags stay in sync and mobile details toggle", async ({ page }) => {
+    const readings = dbQuery(`select tested_at, salinity from core.water_quality_readings
+      where system_id = ${systemId} and notes = ${sqlLiteral(`${tag} water`)}`);
+    expect(readings).toHaveLength(1);
+    expect(Number(readings[0].salinity)).toBe(36);
+    const readingDate = new Date(String(readings[0].tested_at));
+    const dateName = readingDate.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long" });
+    const heading = readingDate.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await gotoHydrated(page, `/protected/iseau?star=${animalIds[1]}`);
+    const timeline = page.getByRole("table", { name: "Star and system timeline" });
+    const inspector = page.getByRole("complementary", { name: "Selected day" });
+    const date = timeline.getByRole("button", { name: dateName, exact: true });
+    const flag = timeline.getByRole("button", { name: /Water out of range: Sal ↑/ });
+    const initialDate = timeline.locator("thead button[aria-pressed=true]");
+    await expect(initialDate).not.toHaveAccessibleName(dateName);
+    await date.press("Enter");
+    await expect(date).toBeFocused();
+    await expect(inspector.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await timeline.locator("thead button[aria-pressed=false]").first().click();
+    await flag.click();
+    await expect(date).toHaveAttribute("aria-pressed", "true");
+    await expect(inspector.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(inspector.getByText("36 ppt", { exact: true })).toBeVisible();
+    await expect(inspector.getByText("Not tested", { exact: true })).toHaveCount(8);
+
+    await page.setViewportSize({ width: 375, height: 900 });
+    await expect(inspector).toHaveCount(0);
+    await date.click();
+    await flag.click();
+    await expect(flag).toHaveAttribute("aria-expanded", "true");
+    await expect(timeline.getByText(`${tag} water`, { exact: true })).toBeVisible();
+    await flag.click();
+    await expect(flag).toHaveAttribute("aria-expanded", "false");
+    await expect(timeline.getByText(`${tag} water`, { exact: true })).toHaveCount(0);
+    await flag.click();
+    await expect(timeline.getByText(`${tag} water`, { exact: true })).toBeVisible();
+    await date.click();
+    await expect(timeline.getByText(`${tag} water`, { exact: true })).toHaveCount(0);
   });
 });
 

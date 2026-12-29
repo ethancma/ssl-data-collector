@@ -5,6 +5,7 @@ import {
 } from "@/lib/config/reference-data";
 import {
   buildIseauData,
+  iseauHistoryStart,
   patientAnimalIds,
   type IseauData,
   type IseauSystem,
@@ -15,20 +16,21 @@ import { selectAll } from "@/lib/supabase/select-all";
 import { createClient } from "@/lib/supabase/server";
 import { treatmentLabel } from "@/lib/systems/activity";
 
-const CHART_WINDOW_DAYS = 60;
-
 type SystemRow = IseauSystem;
+type SpeciesRow = { scientific_name: string };
 type AnimalRow = {
   id: number;
   name: string;
   tank_id: number;
   updated_at: string;
+  species: SpeciesRow | SpeciesRow[];
 };
 type HealthRow = {
   id: number;
   animal_id: number;
   tank_id: number;
   observed_at: string;
+  observation_period: "AM" | "PM" | null;
   severity: number;
   issues: string[];
   spine_count: number | null;
@@ -81,6 +83,7 @@ type WaterRow = {
   system_id: number;
   tested_at: string;
   recorded_by: number;
+  notes: string | null;
 } & Record<WaterQualityParameter, number | string | null>;
 type TemperatureRow = {
   id: number;
@@ -94,6 +97,16 @@ type TargetRow = {
   parameter_key: string;
   min_value: number | string | null;
   max_value: number | string | null;
+};
+type ChemicalRow = {
+  id: number;
+  system_id: number;
+  chemical_name: string;
+  amount: number | string;
+  unit: string;
+  reason: string | null;
+  added_at: string;
+  recorded_by: number;
 };
 
 function isWaterParameter(value: string): value is Parameter {
@@ -115,6 +128,7 @@ function emptyData(now: number, systems: IseauSystem[]): IseauData {
     feedings: [],
     water: [],
     temperatures: [],
+    chemicals: [],
     targets: [],
   });
 }
@@ -124,12 +138,6 @@ export async function fetchIseauData(): Promise<
 > {
   const supabase = await createClient();
   const now = Date.now();
-  const since60Days = new Date(
-    now - CHART_WINDOW_DAYS * 24 * 60 * 60 * 1000,
-  ).toISOString();
-  // Two query rounds: everything that doesn't depend on which stars are patients, then the
-  // patients' events with 60 days of chart readings. Tanks, profile names, and readings
-  // for every system cost a few small reads but save four sequential round trips.
   const [
     systemsResult,
     tanksResult,
@@ -145,7 +153,7 @@ export async function fetchIseauData(): Promise<
     selectAll<AnimalRow>((from, to) =>
       supabase
         .from("animals")
-        .select("id, name, tank_id, updated_at, species!inner(category)")
+        .select("id, name, tank_id, updated_at, species!inner(category, scientific_name)")
         .eq("species.category", "star")
         .eq("tracking_type", "individual")
         .order("id")
@@ -196,21 +204,16 @@ export async function fetchIseauData(): Promise<
   const patientAnimals = (animalsResult.data ?? []).filter((animal) =>
     candidateIdSet.has(animal.id),
   );
-  const waterColumns: string = `id, system_id, tested_at, recorded_by, ${WATER_QUALITY_PARAMETERS.join(", ")}`;
   const [
     healthResult,
     feedingLocationsResult,
-    feedingResult,
     treatmentLocationsResult,
-    treatmentResult,
-    waterResult,
-    temperatureResult,
   ] = await Promise.all([
     selectAll<HealthRow>((from, to) =>
       supabase
         .from("health_observations")
         .select(
-          "id, animal_id, tank_id, observed_at, severity, issues, spine_count, arm_curling_percent, notes, has_photo, recorded_by",
+          "id, animal_id, tank_id, observed_at, observation_period, severity, issues, spine_count, arm_curling_percent, notes, has_photo, recorded_by",
         )
         .in("animal_id", candidateIds)
         .order("observed_at")
@@ -226,6 +229,42 @@ export async function fetchIseauData(): Promise<
         .order("id")
         .range(from, to),
     ),
+    selectAll<TreatmentLocationRow>((from, to) =>
+      supabase
+        .from("star_treatments")
+        .select("animal_id, tank_id, administered_at")
+        .in("animal_id", candidateIds)
+        .order("administered_at")
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  const historyError = healthResult.error ?? feedingLocationsResult.error ?? treatmentLocationsResult.error;
+  if (historyError) return { error: historyError.message };
+
+  const healthRows = healthResult.data ?? [];
+  const feedingLocationRows = feedingLocationsResult.data ?? [];
+  const treatmentLocationRows = treatmentLocationsResult.data ?? [];
+  const since = iseauHistoryStart(now, healthRows);
+  const tankById = new Map((tanksResult.data ?? []).map((tank) => [tank.id, tank]));
+  const systemById = new Map(systems.map((system) => [system.id, system]));
+  const places = new Map<number, Place>();
+  const systemIds = new Set<number>();
+  for (const tankId of new Set([
+    ...patientAnimals.map((row) => row.tank_id),
+    ...healthRows.map((row) => row.tank_id),
+    ...feedingLocationRows.map((row) => row.tank_id),
+    ...treatmentLocationRows.map((row) => row.tank_id),
+  ])) {
+    const tank = tankById.get(tankId);
+    const system = tank && systemById.get(tank.system_id);
+    if (!tank || !system) return { error: `Tank ${tankId} or its system could not be loaded.` };
+    places.set(tankId, { tankId, tank: tank.name, systemId: system.id, system: system.name });
+    systemIds.add(system.id);
+  }
+  if (!systemIds.size) return { data: emptyData(now, systems) };
+  const waterColumns = `id, system_id, tested_at, recorded_by, notes, ${WATER_QUALITY_PARAMETERS.join(", ")}`;
+  const [feedingResult, treatmentResult, waterResult, temperatureResult, chemicalResult] = await Promise.all([
     selectAll<FeedingRow>((from, to) =>
       supabase
         .from("feeding_logs")
@@ -233,17 +272,8 @@ export async function fetchIseauData(): Promise<
           "id, animal_id, tank_id, fed_at, amount_value, food_catalog(name, default_unit), consumption_status, notes, recorded_by",
         )
         .in("animal_id", candidateIds)
-        .gte("fed_at", since60Days)
+        .gte("fed_at", since)
         .order("fed_at")
-        .order("id")
-        .range(from, to),
-    ),
-    selectAll<TreatmentLocationRow>((from, to) =>
-      supabase
-        .from("star_treatments")
-        .select("animal_id, tank_id, administered_at")
-        .in("animal_id", candidateIds)
-        .order("administered_at")
         .order("id")
         .range(from, to),
     ),
@@ -254,19 +284,21 @@ export async function fetchIseauData(): Promise<
           "id, animal_id, tank_id, treatment_type, amount, unit, concentration, concentration_unit, notes, administered_at, recorded_by",
         )
         .in("animal_id", candidateIds)
-        .gte("administered_at", since60Days)
+        .gte("administered_at", since)
         .order("administered_at")
         .order("id")
         .range(from, to),
     ),
-    selectAll((from, to) =>
+    selectAll<WaterRow>((from, to) =>
       supabase
         .from("water_quality_readings")
         .select(waterColumns)
-        .gte("tested_at", since60Days)
+        .in("system_id", [...systemIds])
+        .gte("tested_at", since)
         .order("tested_at")
         .order("id")
-        .range(from, to),
+        .range(from, to)
+        .overrideTypes<WaterRow[], { merge: false }>(),
     ),
     selectAll<TemperatureRow>((from, to) =>
       supabase
@@ -274,64 +306,35 @@ export async function fetchIseauData(): Promise<
         .select("id, system_id, checked_at, temperature, recorded_by")
         .eq("check_type", "AM")
         .not("temperature", "is", null)
-        .gte("checked_at", since60Days)
+        .in("system_id", [...systemIds])
+        .gte("checked_at", since)
         .order("checked_at")
+        .order("id")
+        .range(from, to),
+    ),
+    selectAll<ChemicalRow>((from, to) =>
+      supabase
+        .from("chemical_additions")
+        .select("id, system_id, chemical_name, amount, unit, reason, added_at, recorded_by")
+        .in("system_id", [...systemIds])
+        .gte("added_at", since)
+        .order("added_at")
         .order("id")
         .range(from, to),
     ),
   ]);
   const eventError =
-    healthResult.error ??
-    feedingLocationsResult.error ??
     feedingResult.error ??
-    treatmentLocationsResult.error ??
     treatmentResult.error ??
     waterResult.error ??
     temperatureResult.error ??
-    null;
+    chemicalResult.error;
   if (eventError) return { error: eventError.message };
 
-  const healthRows = healthResult.data ?? [];
-  const feedingLocationRows = feedingLocationsResult.data ?? [];
   const feedingRows = feedingResult.data ?? [];
-  const treatmentLocationRows = treatmentLocationsResult.data ?? [];
   const treatmentRows = treatmentResult.data ?? [];
-  const tankIds = [
-    ...new Set([
-      ...patientAnimals.map((animal) => animal.tank_id),
-      ...healthRows.map((row) => row.tank_id),
-      ...feedingLocationRows.map((row) => row.tank_id),
-      ...feedingRows.map((row) => row.tank_id),
-      ...treatmentLocationRows.map((row) => row.tank_id),
-      ...treatmentRows.map((row) => row.tank_id),
-    ]),
-  ];
-  const tankById = new Map((tanksResult.data ?? []).map((tank) => [tank.id, tank]));
-  const systemById = new Map(systems.map((system) => [system.id, system]));
-  const placeFor = (tankId: number): Place | null => {
-    const tank = tankById.get(tankId);
-    const system = tank && systemById.get(tank.system_id);
-    return tank && system
-      ? {
-          tankId: tank.id,
-          tank: tank.name,
-          systemId: system.id,
-          system: system.name,
-        }
-      : null;
-  };
-  const missingPlace = tankIds.find((tankId) => !placeFor(tankId));
-  if (missingPlace !== undefined)
-    return { error: `Tank ${missingPlace} or its system could not be loaded.` };
-
-  // Keep the payload to the systems these stars have lived in.
-  const systemIds = new Set(tankIds.map((tankId) => tankById.get(tankId)!.system_id));
-  const waterRows = ((waterResult.data ?? []) as unknown as WaterRow[]).filter((row) =>
-    systemIds.has(row.system_id),
-  );
-  const temperatureRows = (temperatureResult.data ?? []).filter((row) =>
-    systemIds.has(row.system_id),
-  );
+  const missingPlace = [...feedingRows, ...treatmentRows].find((row) => !places.has(row.tank_id));
+  if (missingPlace) return { error: `Tank ${missingPlace.tank_id} or its system could not be loaded. Reload to try again.` };
   const profileNames = new Map(
     (profileResult.data ?? []).map((profile) => [
       profile.id,
@@ -339,14 +342,15 @@ export async function fetchIseauData(): Promise<
     ]),
   );
   const recorder = (id: number) => profileNames.get(id) ?? "Unknown";
-  const getPlace = (tankId: number) => placeFor(tankId)!;
+  const getPlace = (tankId: number) => places.get(tankId)!;
 
-  const water = waterRows.map((row) => ({
+  const water = (waterResult.data ?? []).map((row) => ({
     id: row.id,
     at: Date.parse(row.tested_at),
     systemId: row.system_id,
     system: systemById.get(row.system_id)!.name,
     by: recorder(row.recorded_by),
+    notes: row.notes ?? "",
     values: Object.fromEntries(
       WATER_QUALITY_PARAMETERS.map((parameter) => [
         parameter,
@@ -354,13 +358,24 @@ export async function fetchIseauData(): Promise<
       ]),
     ) as Record<Parameter, number | null>,
   }));
-  const temperatures = temperatureRows.map((row) => ({
+  const temperatures = (temperatureResult.data ?? []).map((row) => ({
     id: row.id,
     at: Date.parse(row.checked_at),
     systemId: row.system_id,
     system: systemById.get(row.system_id)!.name,
     by: recorder(row.recorded_by),
     celsius: Number(row.temperature),
+  }));
+  const chemicals = (chemicalResult.data ?? []).map((row) => ({
+    id: row.id,
+    at: Date.parse(row.added_at),
+    systemId: row.system_id,
+    system: systemById.get(row.system_id)!.name,
+    by: recorder(row.recorded_by),
+    name: row.chemical_name,
+    amount: Number(row.amount),
+    unit: row.unit,
+    reason: row.reason ?? "",
   }));
   const targets = (targetResult.data ?? []).flatMap((target) =>
     isWaterParameter(target.parameter_key)
@@ -382,6 +397,7 @@ export async function fetchIseauData(): Promise<
       animals: patientAnimals.map((animal) => ({
         id: animal.id,
         name: animal.name,
+        species: (Array.isArray(animal.species) ? animal.species[0] : animal.species)?.scientific_name ?? "",
         location: getPlace(animal.tank_id),
         updatedAt: animal.updated_at,
       })),
@@ -401,6 +417,7 @@ export async function fetchIseauData(): Promise<
         id: row.id,
         animalId: row.animal_id,
         at: Date.parse(row.observed_at),
+        period: row.observation_period,
         severity: row.severity,
         issues: row.issues as HealthIssueType[],
         spineCount: row.spine_count,
@@ -447,6 +464,7 @@ export async function fetchIseauData(): Promise<
       }),
       water,
       temperatures,
+      chemicals,
       targets,
     }),
   };
