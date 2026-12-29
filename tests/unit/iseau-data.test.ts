@@ -6,6 +6,8 @@ import {
   compareIds,
   isCurrent,
   iseauHistoryStart,
+  lastTemperature,
+  recentWater,
   starsFor,
   starData,
   targetFor,
@@ -207,6 +209,7 @@ test("past timelines include historical system rows only from the recorded locat
     animals: [{ ...recent.animals[0], location: SECOND_PLACE }],
     locationSnapshots: [{ animalId: 101, at: at - 60 * 60 * 1000, place: FIRST_PLACE }],
     water: [{ ...recent.water[0], at: at + 1, systemId: SECOND_PLACE.systemId, system: SECOND_PLACE.system }],
+    temperatures: [{ ...recent.temperatures[1], at: at + 3 }],
     chemicals: [
       chemical(1, at - 2 * 60 * 60 * 1000, FIRST_PLACE),
       chemical(2, at - 1, FIRST_PLACE),
@@ -216,8 +219,10 @@ test("past timelines include historical system rows only from the recorded locat
   }));
   const day = timelineDays(data.stars[0], 14, data).find(({ records }) => records.some((record) => record.kind === "health"));
   assert.deepEqual(day?.records.map(({ kind, entry }) => [kind, entry.id]), [
-    ["chemical", 2], ["health", 10], ["water", 1], ["chemical", 4],
+    ["chemical", 2], ["health", 10], ["water", 1], ["chemical", 4], ["temperature", 2],
   ]);
+  assert.equal(lastTemperature(data.stars[0], data), undefined);
+  assert.deepEqual(recentWater(data.stars[0], 4, data), []);
   assert.equal(iseauHistoryStart(NOW, [
     { animal_id: 101, observed_at: new Date(at).toISOString() },
     { animal_id: 101, observed_at: new Date(daysAgo(365)).toISOString() },

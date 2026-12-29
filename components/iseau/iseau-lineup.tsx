@@ -10,7 +10,7 @@ import { onPlainClick } from "@/components/systems/snapshot-ui";
 import { cn } from "@/lib/utils";
 import { ISSUE_LABELS, lastHealth, targetFor, timelineDays, waterRangeStatus, type IseauData, type Star, type TimelineRecord } from "@/lib/iseau/data";
 import { formatPacificDateTime } from "@/lib/pacific-date-time";
-import { RangeSwitch, SeverityLabel, StarCard, StatusSwitch, SystemSwitch, dateLabel, starSentence } from "./shared";
+import { RangeSwitch, SeverityLabel, StarCard, StatusSwitch, SystemSwitch, dateLabel, starSentence, treatmentHistoryHref } from "./shared";
 import { EmptyNote, PageHeader, Tile, focusClass } from "@/components/ui/app-layout";
 import { compareHref, useIseau, type IseauState } from "./use-iseau";
 
@@ -148,7 +148,7 @@ function recordTitle(record: TimelineRecord) {
   }
 }
 
-function RecordDetail({ record, data }: { record: TimelineRecord; data: IseauData }) {
+function RecordDetail({ record, data, historyHref }: { record: TimelineRecord; data: IseauData; historyHref: string }) {
   const { entry } = record;
   const location = "place" in entry ? `${entry.place.tank} in ${entry.place.system}` : entry.system;
   const period = record.kind === "health" ? record.entry.period : record.kind === "temperature" ? "AM" : null;
@@ -206,6 +206,7 @@ function RecordDetail({ record, data }: { record: TimelineRecord; data: IseauDat
       </div>)}
     </dl>}
     {notes && <p className="whitespace-pre-wrap break-words rounded-lg bg-muted p-2 text-sm">{record.kind === "chemical" && "Reason: "}{notes}</p>}
+    {record.kind === "treatment" && <AppLink href={historyHref} className={cn("inline-block rounded text-sm underline underline-offset-2", focusClass)}>Open in History</AppLink>}
   </div>;
 }
 
@@ -237,6 +238,8 @@ function StarTimeline({ star, state }: { star: Star; state: IseauState }) {
   const markedDays = visible.map(({ date, records }) => ({
     date, records: records.map((record) => ({ record, chips: markers(record, state.data) })),
   }));
+  const unmarked = wide ? [] : markedDays[index - start].records.filter(({ chips }) => !Object.keys(chips).length);
+  const detail = active && <RecordDetail record={active} data={state.data} historyHref={treatmentHistoryHref(star.id, days[0].date, days.at(-1)!.date)} />;
   return <div className="space-y-3">
     <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_17rem]">
       <Tile className="min-w-0 space-y-3 p-3 md:p-4">
@@ -260,6 +263,20 @@ function StarTimeline({ star, state }: { star: Star; state: IseauState }) {
               </button>
             </th>)}
           </tr></thead>
+          {unmarked.length > 0 && <tbody><tr><td colSpan={visible.length + 1} className="pt-2">
+            <section aria-label="Additional records" className="space-y-1">
+              <h3 className="text-xs font-semibold">Additional records for {dayLabel(date)}</h3>
+              <ul className="divide-y divide-border">
+                {unmarked.map(({ record }) => <li key={recordKey(record)} className="space-y-1 pb-1">
+                  <button type="button" aria-expanded={recordKey(record) === activeKey} onClick={() => selectRecord(record, date)}
+                    className={cn("flex w-full items-start justify-between gap-2 rounded-md p-1.5 text-left text-xs hover:bg-accent aria-expanded:bg-background aria-expanded:font-semibold", focusClass)}>
+                    <span>{recordTitle(record)}</span><time dateTime={new Date(record.entry.at).toISOString()} className="shrink-0 text-muted-foreground">{clockLabel(record.entry.at)}</time>
+                  </button>
+                  {recordKey(record) === activeKey && detail}
+                </li>)}
+              </ul>
+            </section>
+          </td></tr></tbody>}
           {LANES.map(({ title, rows }) => <tbody key={title}>
             <tr><th scope="rowgroup" colSpan={visible.length + 1} className="pb-1 pt-3 text-left font-semibold text-muted-foreground">{title}</th></tr>
             {rows.map((row) => <Fragment key={row}>
@@ -289,7 +306,7 @@ function StarTimeline({ star, state }: { star: Star; state: IseauState }) {
                   </div>
                 </td>)}
               </tr>
-              {!wide && active && activeRow === row && <tr id="timeline-inline-detail"><td colSpan={visible.length + 1} className="py-2"><RecordDetail record={active} data={state.data} /></td></tr>}
+              {!wide && detail && activeRow === row && <tr id="timeline-inline-detail"><td colSpan={visible.length + 1} className="py-2">{detail}</td></tr>}
             </Fragment>)}
           </tbody>)}
         </table>
@@ -309,7 +326,7 @@ function StarTimeline({ star, state }: { star: Star; state: IseauState }) {
               </button>
             </li>)}
           </ol>}
-          {active && <RecordDetail record={active} data={state.data} />}
+          {detail}
         </Tile>
       </aside>}
     </div>

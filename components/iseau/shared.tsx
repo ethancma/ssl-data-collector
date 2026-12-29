@@ -23,6 +23,13 @@ import type { IseauState } from "./use-iseau";
 export function dateLabel(time: number, withTime = false) {
   return formatPacificDateTime(new Date(time), { month: "short", day: "numeric", ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}) });
 }
+
+export function treatmentHistoryHref(starId: number, from: string, to: string) {
+  return `/protected/history?${new URLSearchParams({
+    dataset: "star_treatment", animal: String(starId), range: "custom", from, to,
+  })}`;
+}
+
 export function relativeDay(time: number, now: number) {
   const days = daysSince(time, now);
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;

@@ -17,7 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { getPacificDateString } from "@/lib/pacific-date-time";
 import { WATER_QUALITY_PARAMS } from "@/lib/config/reference-data";
-import { SeverityLabel, dateLabel } from "./shared";
+import { SeverityLabel, dateLabel, treatmentHistoryHref } from "./shared";
 import { EmptyNote, focusClass } from "@/components/ui/app-layout";
 import { AppLink } from "@/components/ui/app-link";
 import { CompactSelect, Sheet } from "@/components/ui/app-primitives";
@@ -153,10 +153,7 @@ function TemperatureBody({ star, range, data: appData }: Props) {
 
 function TreatmentsBody({ star, range, data: appData }: Props) {
   const data = starData(star, range, appData);
-  const historyHref = `/protected/history?${new URLSearchParams({
-    dataset: "star_treatment", animal: String(star.id), range: "custom",
-    from: getPacificDateString(new Date(data.start)), to: getPacificDateString(new Date(data.end)),
-  })}`;
+  const historyHref = treatmentHistoryHref(star.id, getPacificDateString(new Date(data.start)), getPacificDateString(new Date(data.end)));
   return <div className="space-y-4">
     {data.treatments.length ? <ol className="divide-y divide-border">{data.treatments.map((entry) => <li key={entry.id} className="grid gap-1 py-5 sm:grid-cols-[9rem_1fr]">
     <time dateTime={new Date(entry.at).toISOString()} className="text-sm font-medium">{dateLabel(entry.at, true)}</time>

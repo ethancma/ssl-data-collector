@@ -7,6 +7,7 @@
  * procedure and ../references/test-accounts.md for which accounts to use.
  */
 import { test, expect } from "@playwright/test";
+import { formatPacificDateTime } from "../../../../lib/pacific-date-time";
 import {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
@@ -80,8 +81,9 @@ test.describe("ISeaU patient classification", () => {
     dbQuery(`insert into core.water_quality_target_ranges (system_id, parameter_key, min_value, max_value)
       values (${systemId}, 'salinity', 32, 35)`);
     dbQuery(`insert into core.water_quality_readings (system_id, tested_at, salinity, notes, recorded_by)
-      values (${systemId}, statement_timestamp() - interval '2 days', 36, ${sqlLiteral(`${tag} water`)},
-        ${Number(prerequisites.profile_id)})`);
+      values
+        (${systemId}, statement_timestamp() - interval '2 days', 36, ${sqlLiteral(`${tag} water`)}, ${Number(prerequisites.profile_id)}),
+        (${systemId}, statement_timestamp() - interval '2 days', 34, ${sqlLiteral(`${tag} in-range water`)}, ${Number(prerequisites.profile_id)})`);
     dbQuery(`insert into core.chemical_additions (system_id, added_at, chemical_name, amount, unit, reason, recorded_by)
       values (${systemId}, statement_timestamp() - interval '2 days', 'Timeline buffer', 2, 'g',
         ${sqlLiteral(`${tag} chemical`)}, ${Number(prerequisites.profile_id)})`);
@@ -99,7 +101,8 @@ test.describe("ISeaU patient classification", () => {
     }
     if (systemId !== undefined) {
       dbQuery(`delete from core.chemical_additions where system_id = ${systemId} and reason = ${sqlLiteral(`${tag} chemical`)}`);
-      dbQuery(`delete from core.water_quality_readings where system_id = ${systemId} and notes = ${sqlLiteral(`${tag} water`)}`);
+      dbQuery(`delete from core.water_quality_readings where system_id = ${systemId}
+        and notes in (${sqlLiteral(`${tag} water`)}, ${sqlLiteral(`${tag} in-range water`)})`);
       dbQuery(`delete from core.water_quality_target_ranges where system_id = ${systemId} and parameter_key = 'salinity'`);
       expect(dbQuery(`delete from core.systems where id = ${systemId} and slug = ${sqlLiteral(tag)} returning id`)).toHaveLength(1);
     }
@@ -176,9 +179,9 @@ test.describe("ISeaU patient classification", () => {
       where system_id = ${systemId} and notes = ${sqlLiteral(`${tag} water`)}`);
     expect(readings).toHaveLength(1);
     expect(Number(readings[0].salinity)).toBe(36);
-    const readingDate = new Date(String(readings[0].tested_at));
-    const dateName = readingDate.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "long" });
-    const heading = readingDate.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" });
+    const readingTime = String(readings[0].tested_at);
+    const dateName = formatPacificDateTime(readingTime, { dateStyle: "long" });
+    const heading = formatPacificDateTime(readingTime, { month: "short", day: "numeric" });
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
@@ -205,7 +208,12 @@ test.describe("ISeaU patient classification", () => {
     await page.setViewportSize({ width: 375, height: 900 });
     await expect(inspector).toHaveCount(0);
     await date.click();
+    const additional = page.getByRole("region", { name: "Additional records" });
+    await additional.getByRole("button", { name: /Water test/ }).click();
+    await expect(additional.getByText("34 ppt", { exact: true })).toBeVisible();
+    await expect(additional.getByText(`${tag} in-range water`, { exact: true })).toBeVisible();
     await flag.click();
+    await expect(additional.getByText("34 ppt", { exact: true })).toHaveCount(0);
     await expect(flag).toHaveAttribute("aria-expanded", "true");
     await expect(timeline.getByText(`${tag} water`, { exact: true })).toBeVisible();
     await flag.click();
@@ -215,6 +223,10 @@ test.describe("ISeaU patient classification", () => {
     await expect(timeline.getByText(`${tag} water`, { exact: true })).toBeVisible();
     await date.click();
     await expect(timeline.getByText(`${tag} water`, { exact: true })).toHaveCount(0);
+
+    await gotoHydrated(page, `/protected/iseau?star=${animalIds[1]}`);
+    await additional.getByRole("button", { name: /Health observation/ }).click();
+    await expect(additional.getByText("Severity 1", { exact: true })).toBeVisible();
 
     await gotoHydrated(page, `/protected/iseau?star=${animalIds[0]}`);
     await expect(otherIssues.getByRole("button")).toHaveText("B F L");

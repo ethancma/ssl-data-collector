@@ -321,14 +321,16 @@ export function timelineDays(star: Star, range: Range, data: IseauData) {
 }
 
 export function lastTemperature(star: Star, data: IseauData) {
+  const cutoff = data.now - MAX_RANGE * DAY;
   const end = isCurrent(star, data.now) ? data.now : lastHealth(star).at + DAY;
   const systemId = locationAt(star, end).systemId;
-  return [...data.temperatures].reverse().find((entry) => entry.at <= end && entry.systemId === systemId);
+  return data.temperatures.findLast((entry) => entry.at >= cutoff && entry.at <= end && entry.systemId === systemId);
 }
 
 export function recentWater(star: Star, count: number, data: IseauData) {
+  const cutoff = data.now - MAX_RANGE * DAY;
   const end = isCurrent(star, data.now) ? data.now : lastHealth(star).at + DAY;
-  return data.water.filter((entry) => entry.at <= end && locationAt(star, entry.at).systemId === entry.systemId).slice(-count);
+  return data.water.filter((entry) => entry.at >= cutoff && entry.at <= end && locationAt(star, entry.at).systemId === entry.systemId).slice(-count);
 }
 
 export function targetFor(systemId: number, parameter: Parameter, data: IseauData) {
