@@ -37,7 +37,8 @@ Not in the backup, because they live elsewhere:
 
 ## One-time setup (human)
 
-1. **Encryption key.** Run `age-keygen -o ssl-backup.key`. Store the private key in the
+1. **Encryption key.** Run `age-keygen -pq=false -o ssl-backup.key` (omit `-pq=false`
+   on `age` older than 1.3; the runner's `age` cannot use post-quantum keys). Store the private key in the
    password manager and one offline copy, never in GitHub, CI, or B2. Without it, every
    backup is unreadable.
 2. **Backblaze account.** Sign up (no payment method) in the US West region.
