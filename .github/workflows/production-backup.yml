@@ -22,12 +22,15 @@ jobs:
     env:
       SUPABASE_PROJECT_REF: bqylxmsifagnztxhixyl
       AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
-      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
-      R2_BUCKET: ${{ vars.R2_BACKUP_BUCKET }}
+      B2_REGION: ${{ vars.B2_REGION }}
+      B2_BUCKET: ${{ vars.B2_BACKUP_BUCKET }}
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
+      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      AWS_DEFAULT_REGION: ${{ vars.B2_REGION }}
+      # B2 rejects the AWS CLI's newer default checksum headers.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

@@ -132,19 +132,26 @@ async function upload(encryptedFile, config, secrets) {
   const size = (await stat(encryptedFile)).size;
   const sha256 = await sha256File(encryptedFile);
   const key = `${config.date}/${config.runId}.tar.gz.age`;
-  const endpoint = `https://${config.accountId}.r2.cloudflarestorage.com`;
+  const endpoint = `https://s3.${config.region}.backblazeb2.com`;
+  // Object Lock buckets expect Content-MD5 on upload.
+  const md5 = createHash("md5").update(await readFile(encryptedFile)).digest("base64");
   await run(
     "aws",
     [
-      "s3",
-      "cp",
+      "s3api",
+      "put-object",
+      "--bucket",
+      config.bucket,
+      "--key",
+      key,
+      "--body",
       encryptedFile,
-      `s3://${config.bucket}/${key}`,
-      "--endpoint-url",
-      endpoint,
-      "--only-show-errors",
+      "--content-md5",
+      md5,
       "--metadata",
       `sha256=${sha256}`,
+      "--endpoint-url",
+      endpoint,
     ],
     secrets,
   );
@@ -168,7 +175,7 @@ async function upload(encryptedFile, config, secrets) {
     ),
   );
   if (Number(head.ContentLength) !== size || head.Metadata?.sha256 !== sha256) {
-    throw new Error("Uploaded R2 object does not match the local encrypted archive.");
+    throw new Error("Uploaded B2 object does not match the local encrypted archive.");
   }
   return key;
 }
@@ -181,13 +188,13 @@ async function main() {
   const recipient = requiredEnv("AGE_RECIPIENT");
   if (!recipient.startsWith("age1")) throw new Error("AGE_RECIPIENT is not an age public recipient.");
 
-  const accountId = requiredEnv("R2_ACCOUNT_ID");
-  const bucket = requiredEnv("R2_BUCKET");
-  if (!/^[a-f0-9]{32}$/.test(accountId)) {
-    throw new Error("R2_ACCOUNT_ID must be a 32-character Cloudflare account ID.");
+  const region = requiredEnv("B2_REGION");
+  const bucket = requiredEnv("B2_BUCKET");
+  if (!/^[a-z]+-[a-z]+-\d{3}$/.test(region)) {
+    throw new Error("B2_REGION must be a Backblaze region such as us-west-004.");
   }
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
-    throw new Error("R2_BUCKET must be a valid bucket name.");
+  if (!/^[a-z0-9][a-z0-9.-]{4,61}[a-z0-9]$/.test(bucket)) {
+    throw new Error("B2_BUCKET must be a valid bucket name.");
   }
   const secrets = [
     dbUrl,
@@ -195,7 +202,7 @@ async function main() {
     requiredEnv("AWS_SECRET_ACCESS_KEY"),
   ];
   const config = {
-    accountId,
+    region,
     bucket,
     date: new Date().toISOString().slice(0, 10),
     runId: `${requiredEnv("GITHUB_RUN_ID")}-${requiredEnv("GITHUB_RUN_ATTEMPT")}`,

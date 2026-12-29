@@ -260,7 +260,7 @@ non-privileged `authenticated` claim.
 
 Managed Supabase owns Postgres/RLS, Auth, and primary photo Storage. Workers hosts the
 application, not the database. Staging requires a separate Supabase project.
-Private R2 is intended for encrypted backups, not primary photo storage.
+Private Backblaze B2 is intended for encrypted backups, not primary photo storage.
 The target is Workers Free + Supabase Free with no automatic paid upgrade; confirm
 current limits and measure hosted CPU/usage before launch. A custom domain is optional.
 Hosted configuration is a production gate in the [Workers runbook](workers-deployment.md),

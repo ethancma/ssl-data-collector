@@ -18,7 +18,7 @@ output, so build credentials cannot silently override local runtime bindings.
 | Production | `ssl-data-collector`, `https://ssl-data-collector.ssl-lab.workers.dev` | The production Supabase project (`bqylxmsifagnztxhixyl`) and its own runtime secret |
 
 Supabase hosts Auth, Postgres/RLS, and the private Storage bucket reserved for future
-photos. No database is moved to Workers. Private R2 backups and photo processing
+photos. No database is moved to Workers. Private Backblaze B2 backups and photo processing
 are separate planned work.
 Do not use production credentials or data in automatic PR previews. Hosted staging
 is a manual release of reviewed main, not an automatically deployed PR branch.
@@ -287,7 +287,7 @@ For the initial release, @ethancma is the sole maintainer and owns monitoring an
 incident response; a second maintainer is not a launch gate.
 
 **Initial-release decisions (2026-11-14):** health photo uploads stay disabled, and
-no backups were planned. **Update (2026-12-28):** daily encrypted backups to R2 replace
+no backups were planned. **Update (2026-12-28):** daily encrypted backups to B2 replace
 that decision once enabled; recovery stays untested until the first restore drill in the
 [backup procedure](backup-recovery.md) passes. Supabase Free has no point-in-time recovery.
 Historical imports and bulk changes still require a fresh backup under the
@@ -360,9 +360,10 @@ restore acceptance.
 
 Details live in the [backup procedure](backup-recovery.md). Decisions (2026-12-28):
 
-- One daily job plus manual dispatch to a private R2 bucket. R2 lifecycle deletes
-  backups after 90 days, and a 30-day bucket lock blocks deletion by a leaked token.
-  The job never deletes anything. Backups cost nothing within R2's free tier.
+- One daily job plus manual dispatch to a private Backblaze B2 bucket (chosen over R2,
+  which requires a payment method). Lifecycle rules delete backups after about 90 days,
+  and 30-day Compliance-mode Object Lock blocks deletion by a leaked key. The job never
+  deletes anything. Backups cost nothing within B2's free 10 GB.
 - Each backup holds a full data dump (including Auth), reference schema and role dumps,
   and a manifest. Photo files are not backed up while uploads are disabled. Restore
   rebuilds structure from migrations at the recorded version, then loads data.
@@ -376,6 +377,6 @@ Details live in the [backup procedure](backup-recovery.md). Decisions (2026-12-2
 The sole maintainer (@ethancma) owns monitoring, usage reviews, and MFA/recovery
 material. Because no one else can act during an absence, keep account recovery codes
 current. Once backups are enabled, the maintainer also owns failure alerts, monthly
-offline copies, and quarterly restore drills. Monitor database/photo storage, source egress, R2 headroom,
+offline copies, and quarterly restore drills. Monitor database/photo storage, source egress, B2 headroom,
 and GitHub Actions allowances. Billing alerts are not hard caps; Free tiers do not
 promise an SLA or point-in-time recovery.

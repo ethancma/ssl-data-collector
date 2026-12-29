@@ -3,7 +3,7 @@
 Production runs on Supabase Free, which has no platform backups. A GitHub Actions job
 ([workflow](../.github/workflows/production-backup.yml),
 [script](../scripts/production-backup.mjs)) makes a daily encrypted backup and stores it
-in a private Cloudflare R2 bucket. Until the first restore drill below passes, treat
+in a private Backblaze B2 bucket. Until the first restore drill below passes, treat
 recovery as untested.
 
 ## What is backed up
@@ -31,33 +31,36 @@ Not in the backup, because they live elsewhere:
   person who last edited the schedule when a scheduled run fails.
 - The job refuses any database URL other than Production's session pooler.
 - The archive is encrypted with `age` before upload. The upload is checked by size and
-  SHA-256 metadata. The job never deletes anything; R2 handles retention.
+  SHA-256 metadata. The job never deletes anything; B2 handles retention.
 - GitHub disables scheduled workflows after 60 days without repository activity.
   Re-enable it from the Actions tab if that happens.
 
 ## One-time setup (human)
 
 1. **Encryption key.** Run `age-keygen -o ssl-backup.key`. Store the private key in the
-   password manager and one offline copy, never in GitHub, CI, or R2. Without it, every
+   password manager and one offline copy, never in GitHub, CI, or B2. Without it, every
    backup is unreadable.
-2. **R2 bucket.** Create a private bucket, then in its settings add:
-   - an object lifecycle rule that deletes objects after 90 days, and
-   - a bucket lock rule that retains objects for 30 days, so a leaked token cannot
-     delete recent backups.
-3. **R2 token.** Create an R2 API token with **Object Read & Write** limited to that
-   bucket.
-4. **GitHub environment.** Create the `production-backups` environment, restricted to
+2. **Backblaze account.** Sign up (no payment method) in the US West region.
+3. **B2 bucket.** Create a private bucket with:
+   - Object Lock enabled, default retention 30 days in **Compliance** mode, so nobody
+     (including a leaked key) can delete recent backups. A locked file's retention
+     cannot be shortened, so check the number.
+   - A custom lifecycle rule that hides files 90 days after upload and deletes them
+     1 day after hiding.
+4. **Application key.** Create a **Read and Write** key limited to that bucket. The
+   master key does not work with the S3 API and must not be used in CI.
+5. **GitHub environment.** Create the `production-backups` environment, restricted to
    `main`, with no required reviewers (scheduled jobs cannot wait for approval).
-   - Variables: `AGE_RECIPIENT` (the `age1...` public key), `R2_ACCOUNT_ID`,
-     `R2_BACKUP_BUCKET`.
+   - Variables: `AGE_RECIPIENT` (the `age1...` public key), `B2_REGION` (from the
+     bucket endpoint, for example `us-west-004`), `B2_BACKUP_BUCKET`.
    - Secrets: `SUPABASE_DB_URL` (the Production **session pooler** URI from
-     **Connect**, port 5432), `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
-5. Set the repository variable `PRODUCTION_BACKUPS_ENABLED` to `true`, run the workflow
-   manually, and confirm the object appears in R2. Then run the restore drill.
+     **Connect**, port 5432), `B2_KEY_ID`, `B2_APPLICATION_KEY`.
+6. Set the repository variable `PRODUCTION_BACKUPS_ENABLED` to `true`, run the workflow
+   manually, and confirm the object appears in B2. Then run the restore drill.
 
 ## Monthly offline copy
 
-Download the newest `.tar.gz.age` object from R2 to an external drive. It stays
+Download the newest `.tar.gz.age` object from B2 to an external drive. It stays
 encrypted, so the drive is not sensitive. Keep at least the last three months.
 
 ## Restore
@@ -140,7 +143,7 @@ Use this for drills, for finding lost rows, and before any Production repair. Th
    ([rollback](workers-deployment.md#rollback)). For one or two wrong entries, try the app's
    History restore first and stop if it fixes them.
 2. **Save the current state.** Run the backup workflow manually (Actions → Production
-   backup → Run workflow). The bucket lock keeps that copy for 30 days, so the
+   backup → Run workflow). Object Lock keeps that copy for 30 days, so the
    repair can always be undone.
 3. **Restore locally.** Pick the newest backup from before the problem and follow
    [Restore into local Docker](#restore-into-local-docker). Find the lost or changed rows.
@@ -225,4 +228,4 @@ Drill record:
   second. All 55 table counts matched. The schema differed only in the expected `public`
   defaults. Sign-in, History reads, a form save, and replaying a deleted row with the
   repair-SQL recipe all worked.
-- **Still to do:** a drill from an encrypted R2 backup, once the workflow is enabled.
+- **Still to do:** a drill from an encrypted B2 backup, once the workflow is enabled.
