@@ -156,8 +156,8 @@ or cleanup is active before manually removing the exact lock directory named in 
 3. **Exercise the changed feature end to end.** Examples for this app:
    - AM/PM check → one save inserts a `daily_checks` row for every system (right `system_id`,
      `check_type`, one shared `checked_at`). `fillDailyCheckRound` tags every row's notes for teardown.
-   - Feeding log → confirm `feeding_logs` row, then do the same-day consumption follow-up and
-     confirm it updates that same row rather than creating a duplicate.
+   - Feeding log → confirm `feeding_logs` row. The next day's health observation lists it under
+     Food still in tank; leaving it unchecked updates that same row to eaten.
    - Water quality reading (configured `WATER_QUALITY_PARAMS`) → confirm `water_quality_readings` row, with
      `ph_source` set correctly (`apex_probe` vs `manual`).
    - Chemical addition → confirm `chemical_additions` row.
@@ -186,7 +186,7 @@ growing an existing one indefinitely:
   `login`/`loginAs`, role clients, date/time helpers). Not a test file itself; imported by
   every file below.
 - [daily-logging-forms.smoke.ts](./scripts/daily-logging-forms.smoke.ts) — the 6 daily forms
-  (AM/PM check, feeding + consumption follow-up, water quality, chemical addition, health
+  (AM/PM check, feeding, water quality, chemical addition, health
   observation, maintenance), ISeaU visibility for a newly logged health observation, the
   Today dashboard, and each form's date/time-box behavior.
 - [auth-and-admin.smoke.ts](./scripts/auth-and-admin.smoke.ts) — sign-up → pending →

@@ -1,6 +1,6 @@
 /**
  * Daily-logging forms: the 6 core forms a lab tech uses every day.
- * AM/PM check, feeding + consumption follow-up, water quality, chemical addition,
+ * AM/PM check, feeding, water quality, chemical addition,
  * health observation (photo uploads temporarily disabled, including ISeaU patient visibility), maintenance (incl. backdated date),
  * the Today dashboard, and each form's date/time-box defaults + picked-time handling.
  * Extend this file when changing one of those forms; see ../SKILL.md for the full
@@ -641,51 +641,6 @@ test.describe("e2e smoke", () => {
     expect(localDateOf(String(feeding.fed_at))).toBe(todayDateString());
   });
 
-  // On hold: consumption follow-up is paused until the PM-check flow is revisited.
-  test.fixme("PM check consumption follow-up updates the same feeding_logs row", async ({
-    page,
-  }) => {
-    await login(page);
-    await gotoHydrated(page, "/protected/daily-operations?type=daily-check&check=PM");
-    await expect(page.getByText("Consumption follow-up")).toBeVisible();
-    const newestSsl25PendingFeeding = page
-      .getByText(starName, { exact: true })
-      .first()
-      .locator("..");
-    await expect(newestSsl25PendingFeeding).toBeVisible();
-
-    const feedingBefore = dbQuery(`
-      select id
-      from core.feeding_logs
-      where notes = '${RUN_TAG} feeding'
-    `);
-    expect(feedingBefore).toHaveLength(1);
-    await newestSsl25PendingFeeding
-      .getByRole("button", { name: "Full", exact: true })
-      .click();
-    await fillDailyCheckRound(page, { notes: `${RUN_TAG} PM check` });
-    await page.getByRole("button", { name: /^Save \d+ checks?$/ }).click();
-    await expectSavedInPlace(page, "daily-check", "Daily check saved.");
-
-    const checkRows = dbQuery(`
-      select system_id, check_type
-      from core.daily_checks
-      where notes = '${RUN_TAG} PM check' and system_id = ${grahamSystemId}
-    `);
-    expect(checkRows).toHaveLength(1);
-    expect(checkRows[0].check_type).toBe("PM");
-
-    const feedingAfter = dbQuery(`
-      select id, consumption_status, consumption_checked_at
-      from core.feeding_logs
-      where notes = '${RUN_TAG} feeding'
-    `);
-    expect(feedingAfter).toHaveLength(1);
-    expect(feedingAfter[0].id).toBe(feedingBefore[0].id);
-    expect(feedingAfter[0].consumption_status).toBe("full");
-    expect(feedingAfter[0].consumption_checked_at).not.toBeNull();
-  });
-
   test("water quality reading for Graham lands in water_quality_readings", async ({
     page,
   }) => {
@@ -1078,7 +1033,7 @@ test.describe("e2e smoke", () => {
     expect(localDateOf(String(rows[0].performed_at))).not.toBe(todayDateString());
   });
 
-  // On hold with the consumption follow-up test: it files Graham's PM check, so Graham stays open.
+  // On hold: no test files Graham's PM check any more, so Graham stays open.
   test.fixme("Today dashboard reflects everything logged for Graham", async ({
     page,
   }) => {

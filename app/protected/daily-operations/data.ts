@@ -1,11 +1,17 @@
 import type { SharedFormData } from "@/components/daily-operations/log-types";
-import { pacificDateKey } from "@/lib/pacific-date-time";
+import { OPEN_FEEDING_LOOKBACK_DAYS } from "@/lib/daily-operations/open-feedings";
+import {
+  addPacificCalendarDays,
+  getPacificDateString,
+  pacificDayBoundaryToIso,
+} from "@/lib/pacific-date-time";
 import { getCurrentProfile } from "@/lib/supabase/current-profile";
+import { selectAll } from "@/lib/supabase/select-all";
 import { createClient } from "@/lib/supabase/server";
 
 import {
   deriveDailyOperationsOptions,
-  derivePendingFeedingLogs,
+  deriveOpenFeedings,
   deriveStarTreatmentScope,
   type StarTreatmentScope,
 } from "./derivations";
@@ -17,17 +23,20 @@ export async function loadDailyOperationsData(): Promise<SharedFormData> {
     profile?.status === "active" &&
     ["admin", "technician", "volunteer"].includes(profile.role);
 
-  const since = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
-  let pendingFeedingQuery = supabase
-    .from("feeding_logs")
-    .select("id, fed_at, animals(name), tanks!inner(system_id)")
-    .is("consumption_status", null)
-    .gte("fed_at", since)
-    .order("fed_at", { ascending: false });
-
-  if (profile?.role === "volunteer") {
-    pendingFeedingQuery = pendingFeedingQuery.eq("recorded_by", profile.id);
-  }
+  // One extra day lets a check dated yesterday still see its full lookback.
+  const openFeedingsSince = pacificDayBoundaryToIso(
+    addPacificCalendarDays(getPacificDateString(), -(OPEN_FEEDING_LOOKBACK_DAYS + 1)),
+  );
+  const openFeedingQuery = selectAll((from, to) =>
+    supabase
+      .from("feeding_logs")
+      .select("id, animal_id, fed_at, amount_value, food_catalog(name, default_unit)")
+      .is("consumption_status", null)
+      .gte("fed_at", openFeedingsSince)
+      .order("fed_at")
+      .order("id")
+      .range(from, to),
+  );
 
   // Star species is only needed for Star treatment roles; skip the request otherwise.
   const speciesQuery = canManageStarTreatments
@@ -47,7 +56,7 @@ export async function loadDailyOperationsData(): Promise<SharedFormData> {
     { data: chemicalCatalog, error: chemicalCatalogError },
     { data: foodCatalog, error: foodCatalogError },
     { data: starTreatmentCatalog, error: starTreatmentCatalogError },
-    { data: logs, error: pendingFeedingError },
+    { data: openFeedingRows, error: openFeedingError },
     speciesResult,
   ] = await Promise.all([
     supabase
@@ -80,7 +89,7 @@ export async function loadDailyOperationsData(): Promise<SharedFormData> {
       .select("id, name, default_amount_unit, default_concentration_unit")
       .eq("is_active", true)
       .order("name"),
-    pendingFeedingQuery,
+    openFeedingQuery,
     speciesQuery,
   ]);
   const { tanks: tankOptions, ...options } = deriveDailyOperationsOptions({
@@ -97,11 +106,6 @@ export async function loadDailyOperationsData(): Promise<SharedFormData> {
     tanksError?.message ??
     animalsError?.message ??
     (options.systems.length === 0 ? "No systems are configured." : undefined);
-
-  const todayKey = pacificDateKey(new Date());
-  const pendingFeedingLogs = pendingFeedingError
-    ? []
-    : derivePendingFeedingLogs(logs ?? [], todayKey);
 
   let starScope: StarTreatmentScope = { starSystems: [], starTanks: [], stars: [] };
   let starTreatmentLoadError: string | undefined;
@@ -127,8 +131,8 @@ export async function loadDailyOperationsData(): Promise<SharedFormData> {
     ...options,
     canManageStarTreatments,
     ...starScope,
-    pendingFeedingLogs,
-    pendingFeedingLoadError: pendingFeedingError?.message,
+    openFeedings: deriveOpenFeedings(openFeedingRows ?? []),
+    openFeedingLoadError: openFeedingError?.message,
     chemicalCatalogLoadError: chemicalCatalogError?.message,
     foodCatalogLoadError: foodCatalogError?.message,
     starTreatmentCatalogLoadError: starTreatmentCatalogError?.message,
