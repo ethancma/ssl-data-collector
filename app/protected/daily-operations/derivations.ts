@@ -3,7 +3,7 @@ import type {
   BatchScopeTank,
 } from "@/lib/daily-operations/batch-selection";
 import type { SharedFormData } from "@/components/daily-operations/log-types";
-import { pacificDateKey } from "@/lib/pacific-date-time";
+import type { OpenFeeding } from "@/lib/daily-operations/open-feedings";
 import type {
   ChemicalAdditionCatalogItem,
   FoodCatalogItem,
@@ -62,11 +62,12 @@ export type DailyOperationsOptions = Pick<
   | "starTreatmentCatalog"
 > & { tanks: BatchScopeTank[] };
 
-export type PendingFeedingLogRow = {
+export type OpenFeedingRow = {
   id: number;
+  animal_id: number | null;
   fed_at: string;
-  animals: unknown;
-  tanks: unknown;
+  amount_value: number | string | null;
+  food_catalog: unknown;
 };
 
 export type StarTreatmentScope = Pick<SharedFormData, "starSystems" | "starTanks" | "stars">;
@@ -149,22 +150,20 @@ export function deriveDailyOperationsOptions(
   };
 }
 
-export function derivePendingFeedingLogs(
-  logs: PendingFeedingLogRow[],
-  todayKey: string,
-): SharedFormData["pendingFeedingLogs"] {
-  return logs
-    .filter((log) => pacificDateKey(log.fed_at) === todayKey)
-    .flatMap((log) => {
-      const animal = log.animals as { name: string } | null;
-      const tank = log.tanks as { system_id: number } | null;
-      if (!tank) return [];
-      return [{
-        id: log.id,
-        animalName: animal?.name ?? "Unknown animal",
-        systemId: tank.system_id,
-      }];
-    });
+export function deriveOpenFeedings(rows: OpenFeedingRow[]): OpenFeeding[] {
+  return rows.flatMap((row) => {
+    if (row.animal_id === null) return [];
+    const food = row.food_catalog as { name: string; default_unit: string | null } | null;
+    const amount = row.amount_value === null ? null : Number(row.amount_value);
+    return [{
+      id: row.id,
+      animalId: row.animal_id,
+      fedAt: row.fed_at,
+      foodName: food?.name ?? "Unknown food",
+      amount: amount !== null && Number.isFinite(amount) ? amount : null,
+      unit: food?.default_unit ?? null,
+    }];
+  });
 }
 
 export function deriveStarTreatmentScope(

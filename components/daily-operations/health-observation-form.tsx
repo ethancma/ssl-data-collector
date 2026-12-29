@@ -2,6 +2,7 @@
 
 import { HydratedForm } from "@/components/forms/hydrated-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -21,6 +22,7 @@ import {
 import { FieldError } from "@/components/forms/field-error";
 import { InitialsField } from "@/components/forms/initials-field";
 import {
+  formatPacificDateTime,
   getPacificDateString,
   getPacificTimeString,
   parsePacificInstant,
@@ -49,6 +51,11 @@ import {
   type BatchScopeTank,
 } from "@/lib/daily-operations/batch-selection";
 import { matchingEntries, recordedMark } from "@/lib/daily-operations/existing-entries";
+import {
+  openFeedingLabel,
+  openFeedingsForCheck,
+  type OpenFeeding,
+} from "@/lib/daily-operations/open-feedings";
 import { createClient } from "@/lib/supabase/client";
 import { nullIfBlank } from "@/lib/utils";
 import {
@@ -82,11 +89,16 @@ export function HealthObservationForm({
   systems,
   tanks,
   animals,
+  openFeedings = [],
+  openFeedingLoadError,
 }: {
   systems: BatchScopeSystem[];
   tanks: BatchScopeTank[];
   animals: BatchScopeAnimal[];
+  openFeedings?: OpenFeeding[];
+  openFeedingLoadError?: string;
 }) {
+  const router = useRouter();
   const { system, replaceScopeParams, rememberSystem } = useSystemScope({
     logType: "health-observation",
     systems,
@@ -103,7 +115,13 @@ export function HealthObservationForm({
   const animalById = useMemo(() => new Map(animals.map((animal) => [String(animal.id), animal])), [animals]);
   const tankById = useMemo(() => new Map(tanks.map((tank) => [String(tank.id), tank])), [tanks]);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [savedCount, setSavedCount] = useState<number | null>(null);
+  const [saved, setSaved] = useState<{ observations: number; eaten: number; inTank: number } | null>(null);
+  // Feeding ids the observer checked as still in the tank; everything else shown is eaten.
+  const [stillInTank, setStillInTank] = useState<ReadonlySet<number>>(new Set());
+  // Hides feedings just marked eaten until the page data refreshes.
+  const [closedFeedingIds, setClosedFeedingIds] = useState<ReadonlySet<number>>(new Set());
+  // Set once observations insert, so a retry after a failed food check doesn't duplicate them.
+  const [observationsSaved, setObservationsSaved] = useState(false);
 
   const freshValues = (): HealthObservationFormInput => ({
     date: getPacificDateString(),
@@ -132,10 +150,16 @@ export function HealthObservationForm({
   // A new roster (system switch or reload) starts every animal unreviewed.
   useEffect(() => {
     reset({ ...getValues(), rows: roster.map(blankRow) });
+    setStillInTank(new Set());
+    setObservationsSaved(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rosterKey captures roster identity
   }, [rosterKey]);
 
   const rows = watch("rows");
+  const checkDate = watch("date");
+  const foodFor = (animalId: string | number) =>
+    openFeedingsForCheck(openFeedings, Number(animalId), checkDate, getPacificDateString())
+      .filter((feeding) => !closedFeedingIds.has(feeding.id));
   const reviewedCount = rows.filter((row) => row.severity).length;
   const remainingCount = rows.length - reviewedCount;
   const canMarkHealthy = rows.some((row) => !row.severity && !row.issues?.length);
@@ -147,8 +171,8 @@ export function HealthObservationForm({
   const recordedCount = new Set(existingMatches.map((row) => row.animal_id)).size;
 
   const onSystemChange = (value: string) => {
-    if (rows.some(isTouched) && !window.confirm("Discard your unsaved changes?")) return;
-    setSavedCount(null);
+    if ((rows.some(isTouched) || stillInTank.size > 0) && !window.confirm("Discard your unsaved changes?")) return;
+    setSaved(null);
     replaceScopeParams({ system: value || null });
   };
 
@@ -162,7 +186,7 @@ export function HealthObservationForm({
 
   const onSubmit = async (values: HealthObservationFormValues) => {
     setServerError(null);
-    setSavedCount(null);
+    setSaved(null);
     const instant = parsePacificInstant(values.date, values.time);
     if (instant.error !== undefined) {
       setError("time", { message: instant.error });
@@ -170,29 +194,66 @@ export function HealthObservationForm({
     }
 
     const recorderInitials = nullIfBlank(values.recorderInitials);
-    const { error } = await createClient()
-      .from("health_observations")
-      .insert(values.rows.map((row) => ({
-        observed_at: instant.iso,
-        observation_period: values.observationPeriod,
-        animal_id: row.animalId,
-        tank_id: row.tankId,
-        severity: row.severity,
-        issues: row.issues,
-        spine_count: row.spineCount,
-        arm_curling_percent: row.armCurlingPercent,
-        notes: nullIfBlank(row.notes),
-        recorder_initials: recorderInitials,
-      })));
-    if (error) {
-      setServerError(error.message);
-      return;
+    const supabase = createClient();
+    if (!observationsSaved) {
+      const { error } = await supabase
+        .from("health_observations")
+        .insert(values.rows.map((row) => ({
+          observed_at: instant.iso,
+          observation_period: values.observationPeriod,
+          animal_id: row.animalId,
+          tank_id: row.tankId,
+          severity: row.severity,
+          issues: row.issues,
+          spine_count: row.spineCount,
+          arm_curling_percent: row.armCurlingPercent,
+          notes: nullIfBlank(row.notes),
+          recorder_initials: recorderInitials,
+        })));
+      if (error) {
+        setServerError(error.message);
+        return;
+      }
+      setObservationsSaved(true);
+      existing.refresh();
+    }
+
+    const shownFeedingIds = values.rows.flatMap((row) => foodFor(row.animalId).map((feeding) => feeding.id));
+    const eatenIds = shownFeedingIds.filter((id) => !stillInTank.has(id));
+    let eatenCount = 0;
+    if (eatenIds.length > 0) {
+      // Skip feedings someone else already closed so their answer stands.
+      const { data: eatenRows, error } = await supabase
+        .from("feeding_logs")
+        .update({
+          consumption_status: "full",
+          consumption_checked_at: instant.iso,
+          consumption_recorder_initials: recorderInitials,
+        })
+        .in("id", eatenIds)
+        .is("consumption_status", null)
+        .select("id");
+      if (error) {
+        setServerError(
+          `Observations saved, but the food check failed: ${error.message}. Retry saves only the food check.`,
+        );
+        return;
+      }
+      eatenCount = eatenRows.length;
     }
 
     reset({ ...freshValues(), date: values.date });
+    setStillInTank(new Set());
+    setClosedFeedingIds((previous) => new Set([...previous, ...eatenIds]));
+    setObservationsSaved(false);
     rememberSystem();
-    setSavedCount(values.rows.length);
+    setSaved({
+      observations: values.rows.length,
+      eaten: eatenCount,
+      inTank: shownFeedingIds.length - eatenIds.length,
+    });
     existing.refresh();
+    if (eatenIds.length > 0) router.refresh();
   };
 
   return (
@@ -276,6 +337,13 @@ export function HealthObservationForm({
                 </div>
               </div>
 
+              {openFeedingLoadError && (
+                <p className="text-sm text-red-500" role="alert">
+                  Food still in tank could not be loaded, so earlier feedings are not listed.{" "}
+                  {openFeedingLoadError}
+                </p>
+              )}
+
               <ExistingEntriesNotice
                 matches={existingMatches}
                 failed={existing.failed}
@@ -300,6 +368,7 @@ export function HealthObservationForm({
                     const id = `health-observation-${animal.id}`;
                     const rowErrors = errors.rows?.[index];
                     const mark = recordedMark(matchingEntries(existingMatches, { animalId: animal.id }));
+                    const food = foodFor(row.animalId);
                     return (
                       <li
                         key={row.animalId}
@@ -437,6 +506,48 @@ export function HealthObservationForm({
                                     )}
                                   </div>
                                 )}
+
+                                {food.length > 0 && (
+                                  <div
+                                    role="group"
+                                    aria-labelledby={`${id}-name ${id}-food-label`}
+                                    aria-describedby={`${id}-food-hint`}
+                                    className="grid gap-2"
+                                  >
+                                    <div className="grid gap-0.5">
+                                      <p id={`${id}-food-label`} className="text-sm font-medium">Food still in tank</p>
+                                      <p id={`${id}-food-hint`} className="text-xs text-muted-foreground">
+                                        Leave unchecked if eaten.
+                                      </p>
+                                    </div>
+                                    {food.map((feeding) => {
+                                      const foodId = `${id}-food-${feeding.id}`;
+                                      return (
+                                        <div key={feeding.id} className="flex items-start gap-2">
+                                          <Checkbox
+                                            id={foodId}
+                                            className="mt-0.5"
+                                            checked={stillInTank.has(feeding.id)}
+                                            onCheckedChange={(checked) =>
+                                              setStillInTank((previous) => {
+                                                const next = new Set(previous);
+                                                if (checked === true) next.add(feeding.id);
+                                                else next.delete(feeding.id);
+                                                return next;
+                                              })
+                                            }
+                                          />
+                                          <Label htmlFor={foodId} className="grid gap-0.5 font-normal">
+                                            <span>{openFeedingLabel(feeding)}</span>
+                                            <span className="text-xs text-muted-foreground">
+                                              Fed {formatPacificDateTime(feeding.fedAt)}
+                                            </span>
+                                          </Label>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
                               </div>
                             );
                           }}
@@ -475,9 +586,14 @@ export function HealthObservationForm({
             </div>
             <div className="flex flex-col gap-2 md:items-end">
               <FieldError message={serverError ?? errors.rows?.root?.message ?? errors.rows?.message} />
-              {savedCount !== null && (
+              {saved && (
                 <p className="text-sm text-emerald-700 dark:text-emerald-400" role="status" aria-live="polite">
-                  Saved {plural(savedCount, "health observation")}.
+                  Saved {plural(saved.observations, "health observation")}.
+                </p>
+              )}
+              {saved && saved.eaten + saved.inTank > 0 && (
+                <p className="text-sm text-muted-foreground" role="status" aria-live="polite">
+                  Food: {saved.eaten} eaten, {saved.inTank} still in tank.
                 </p>
               )}
               {remainingCount > 0 && (
@@ -492,7 +608,9 @@ export function HealthObservationForm({
               >
                 {isSubmitting
                   ? "Saving…"
-                  : rows.length === 0
+                  : observationsSaved
+                    ? "Retry food check"
+                    : rows.length === 0
                     ? "Save observations"
                     : `Save ${plural(rows.length, "observation")}`}
               </Button>

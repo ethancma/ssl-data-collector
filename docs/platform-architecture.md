@@ -290,7 +290,8 @@ uploads or automated backups; photo reliability and proven recovery gate those l
   separate event-time/entered-time fields. Origin is not tracked per row.
 - Volunteers get their own role (distinct from Technician) to distinguish paid-staff
   vs. volunteer entries. They can read and create operational records, update only their
-  own entries, and cannot delete; Admins and Technicians retain full mutation access.
+  own entries (except marking anyone's open feeding eaten in the health observation food
+  check, which changes only the consumption columns), and cannot delete; Admins and Technicians retain full mutation access.
 - Unimplemented requirement: an AM/PM check that flags an issue opens a linked health
   observation that can be saved as a follow-up rather than completed on the spot; it stays
   flagged on the check record (no separate dashboard-level nagging) until filled in.

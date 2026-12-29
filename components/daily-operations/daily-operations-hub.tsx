@@ -8,7 +8,7 @@ import { CHECK_TYPES } from "@/lib/config/reference-data";
 import { LOG_TYPES, renderLogForm, type LogTypeId, type SharedFormData } from "./log-types";
 
 const BATCH_LOG_TYPES: ReadonlySet<LogTypeId> = new Set(["feeding", "star-treatment"]);
-const SERVER_REFRESH_LOG_TYPES: ReadonlySet<LogTypeId> = new Set(["feeding", "daily-check"]);
+const SERVER_REFRESH_LOG_TYPES: ReadonlySet<LogTypeId> = new Set(["feeding", "health-observation"]);
 
 export function DailyOperationsHub(data: SharedFormData) {
   const router = useRouter();

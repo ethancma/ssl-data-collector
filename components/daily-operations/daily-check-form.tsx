@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
@@ -31,7 +30,7 @@ import { QUICK_PICK_HEADING_CLASS } from "@/components/forms/form-classes";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CHECK_TYPES, CONSUMPTION_STATUSES } from "@/lib/config/reference-data";
+import { CHECK_TYPES } from "@/lib/config/reference-data";
 import { createClient } from "@/lib/supabase/client";
 import { nullIfBlank } from "@/lib/utils";
 import {
@@ -47,15 +46,6 @@ import {
 } from "@/lib/validation/daily-check";
 
 type SystemOption = { id: number; name: string; requiresTemperature: boolean };
-type PendingFeedingLog = { id: number; animalName: string; systemId: number };
-type ConsumptionStatus = (typeof CONSUMPTION_STATUSES)[number];
-
-const CONSUMPTION_LABELS: Record<ConsumptionStatus, string> = {
-  full: "Full",
-  partial: "Partial",
-  none: "None",
-  unknown: "Unknown",
-};
 
 const ROW_GRID_CLASS =
   "gap-3 lg:grid-cols-[minmax(8rem,1fr)_8rem_10rem_minmax(8rem,2fr)] lg:items-start";
@@ -63,26 +53,12 @@ const ROW_GRID_CLASS =
 export function DailyCheckForm({
   systems,
   defaultCheckType,
-  pendingFeedingLogs = [],
-  pendingFeedingLoadError,
 }: {
   systems: SystemOption[];
   defaultCheckType?: (typeof CHECK_TYPES)[number];
-  pendingFeedingLogs?: PendingFeedingLog[];
-  pendingFeedingLoadError?: string;
 }) {
-  const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  // Set once the round inserts, so a retry after a failed consumption follow-up
-  // only re-runs the follow-up instead of duplicating every system's check.
-  const [checksSaved, setChecksSaved] = useState(false);
-  // Per-animal consumption picks for the PM follow-up section; kept outside the
-  // zod-validated form state since it's optional and shouldn't block the check.
-  const [consumption, setConsumption] = useState<
-    Record<number, ConsumptionStatus | "">
-  >({});
-
   const freshValues = (): DailyCheckFormInput => ({
     date: getPacificDateString(),
     time: getPacificTimeString(),
@@ -124,12 +100,6 @@ export function DailyCheckForm({
   const checkedSystemCount = new Set(existingMatches.map((row) => row.system_id)).size;
   const systemMark = (systemId: number) =>
     recordedMark(existingMatches.filter((row) => row.system_id === systemId));
-  const followUpSystems = systems
-    .map((system) => ({
-      system,
-      logs: pendingFeedingLogs.filter((log) => log.systemId === system.id),
-    }))
-    .filter(({ logs }) => logs.length > 0);
 
   const changeTemperatureUnit = (nextUnit: TemperatureUnit) => {
     const currentUnit = getValues("temperatureUnit");
@@ -176,65 +146,28 @@ export function DailyCheckForm({
       return;
     }
 
-    const supabase = createClient();
-    if (!checksSaved) {
-      // One multi-row insert is a single statement, so the round saves all-or-nothing.
-      const { error } = await supabase.from("daily_checks").insert(
-        values.systems.map((row) => ({
-          checked_at: instant.iso,
-          system_id: row.systemId,
-          check_type: values.checkType,
-          water_running: row.waterRunning,
-          sump_level_checked: row.sumpLevelChecked,
-          temperature: row.temperature,
-          notes: nullIfBlank(row.notes),
-          recorder_initials: nullIfBlank(values.recorderInitials),
-        })),
-      );
-      if (error) {
-        setServerError(error.message);
-        return;
-      }
-      setChecksSaved(true);
-    }
-
-    const consumptionUpdates =
-      values.checkType === "PM"
-        ? pendingFeedingLogs.filter((log) => consumption[log.id])
-        : [];
-    if (consumptionUpdates.length > 0) {
-      const results = await Promise.all(
-        consumptionUpdates.map((log) =>
-          supabase
-            .from("feeding_logs")
-            .update({
-              consumption_status: consumption[log.id],
-              consumption_checked_at: new Date().toISOString(),
-              consumption_recorder_initials: nullIfBlank(values.recorderInitials),
-            })
-            .eq("id", log.id),
-        ),
-      );
-      const failed = results.find((r) => r.error);
-      if (failed?.error) {
-        setServerError(
-          `Checks saved, but consumption follow-up failed: ${failed.error.message}. Retry saves only the follow-up.`,
-        );
-        return;
-      }
+    // One multi-row insert is a single statement, so the round saves all-or-nothing.
+    const { error } = await createClient().from("daily_checks").insert(
+      values.systems.map((row) => ({
+        checked_at: instant.iso,
+        system_id: row.systemId,
+        check_type: values.checkType,
+        water_running: row.waterRunning,
+        sump_level_checked: row.sumpLevelChecked,
+        temperature: row.temperature,
+        notes: nullIfBlank(row.notes),
+        recorder_initials: nullIfBlank(values.recorderInitials),
+      })),
+    );
+    if (error) {
+      setServerError(error.message);
+      return;
     }
 
     reset(freshValues());
-    setChecksSaved(false);
-    setConsumption({});
     setSaved(true);
     existing.refresh();
-    router.refresh();
   };
-
-  const saveLabel = checksSaved
-    ? "Retry consumption follow-up"
-    : `Save ${systems.length} ${systems.length === 1 ? "check" : "checks"}`;
 
   return (
     <Card className="w-full max-w-4xl">
@@ -437,49 +370,6 @@ export function DailyCheckForm({
             <FieldError message={errors.systems?.root?.message ?? errors.systems?.message} />
           </div>
 
-          {pendingFeedingLoadError && (
-            <p className="text-sm text-red-500" role="alert">
-              Pending feeding follow-ups could not be loaded. Consumption updates may be
-              incomplete. {pendingFeedingLoadError}
-            </p>
-          )}
-
-          {followUpSystems.length > 0 && checkType === "PM" && (
-            <div className="grid gap-4">
-              <Label>Consumption follow-up</Label>
-              {followUpSystems.map(({ system, logs }) => (
-                <div key={system.id} className="grid gap-3">
-                  <p className="text-sm text-muted-foreground">{system.name}</p>
-                  {logs.map((log) => (
-                    <div key={log.id} className="grid gap-2">
-                      <Label>{log.animalName}</Label>
-                      <div className="flex gap-2">
-                        {CONSUMPTION_STATUSES.map((status) => (
-                          <Button
-                            key={status}
-                            type="button"
-                            variant={
-                              consumption[log.id] === status ? "default" : "outline"
-                            }
-                            className="flex-1"
-                            onClick={() =>
-                              setConsumption((prev) => ({
-                                ...prev,
-                                [log.id]: status,
-                              }))
-                            }
-                          >
-                            {CONSUMPTION_LABELS[status]}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-
           <InitialsField
             idPrefix="daily-check"
             registration={register("recorderInitials")}
@@ -494,7 +384,9 @@ export function DailyCheckForm({
           )}
 
           <Button type="submit" disabled={isSubmitting} className="sm:self-end">
-            {isSubmitting ? "Saving…" : saveLabel}
+            {isSubmitting
+              ? "Saving…"
+              : `Save ${systems.length} ${systems.length === 1 ? "check" : "checks"}`}
           </Button>
         </HydratedForm>
       </CardContent>

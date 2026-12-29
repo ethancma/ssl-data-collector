@@ -12,6 +12,7 @@ import {
   fillDailyCheckRound,
   findGrahamStar,
   collectBrowserFailures,
+  reviewRemainingHealthRows,
   loginAs,
   signInRoleClient,
   anonRoleClient,
@@ -164,8 +165,6 @@ test.describe("volunteer can create ordinary operational logs", () => {
   let grahamSystemId: number;
   let volunteerProfileId: number;
   let technicianProfileId: number;
-  let feedingAnimalId: number;
-  let feedingTankId: number;
 
   test.beforeAll(async () => {
     grahamSystemId = Number(
@@ -181,15 +180,6 @@ test.describe("volunteer can create ordinary operational logs", () => {
         `select id from core.profiles where email = ${sqlLiteral(TECH_EMAIL)}`,
       )[0]?.id,
     );
-    const feedingTarget = dbQuery(`select
-      animal.id as animal_id,
-      animal.tank_id
-      from core.animals as animal
-      where animal.status = 'active'
-      order by animal.id
-      limit 1`)[0];
-    feedingAnimalId = Number(feedingTarget?.animal_id);
-    feedingTankId = Number(feedingTarget?.tank_id);
   });
 
   test("volunteer AM check lands with Volunteer provenance", async ({
@@ -208,49 +198,39 @@ test.describe("volunteer can create ordinary operational logs", () => {
     expect(Date.parse(String(row?.entered_at))).not.toBeNaN();
   });
 
-  test("volunteer PM follow-up shows only feeding rows they recorded", async ({ page }) => {
-    const fixtureRows = dbQuery(`insert into core.feeding_logs
+  test("volunteer food check lists every recorder's feedings and marks unchecked ones eaten", async ({
+    page,
+  }) => {
+    const star = findGrahamStar();
+    const insertFeeding = (label: string) => Number(dbQuery(`insert into core.feeding_logs
       (tank_id, animal_id, food_catalog_id, amount_value, fed_at, notes, recorded_by)
-      values
-        (${feedingTankId}, ${feedingAnimalId}, (select id from core.food_catalog where name = 'Krill' and is_active), 1, now(), ${sqlLiteral(`${TAG} own follow-up`)}, ${volunteerProfileId}),
-        (${feedingTankId}, ${feedingAnimalId}, (select id from core.food_catalog where name = 'Krill' and is_active), 1, now(), ${sqlLiteral(`${TAG} other follow-up`)}, ${technicianProfileId})
-      returning id`);
-    const fixtureIds = fixtureRows.map((row) => Number(row.id));
-    expect(fixtureIds).toHaveLength(2);
-    expect(dbQuery(`select catalog.name as food_name, catalog.default_unit
-      from core.feeding_logs as feeding
-      join core.food_catalog as catalog on catalog.id = feeding.food_catalog_id
-      where feeding.id in (${fixtureIds.join(", ")}) order by feeding.id`)).toEqual([
-      { food_name: "Krill", default_unit: "pieces" },
-      { food_name: "Krill", default_unit: "pieces" },
-    ]);
+      values (${star.tankId}, ${star.id}, (select id from core.food_catalog where name = 'Krill' and is_active),
+        1, now() - interval '1 day', ${sqlLiteral(`${TAG} ${label}`)}, ${technicianProfileId})
+      returning id`)[0]?.id);
+    const keptId = insertFeeding("food kept");
+    const eatenId = insertFeeding("food eaten");
+    const foodBox = (id: number) => page.locator(`#health-observation-${star.id}-food-${id}`);
 
-    try {
-      const pendingCounts = dbQuery(`select
-        count(*) filter (where feeding.recorded_by = ${volunteerProfileId})::int as own_count,
-        count(*)::int as total_count
-        from core.feeding_logs as feeding
-        join core.tanks as tank on tank.id = feeding.tank_id
-        where feeding.consumption_status is null
-          and feeding.fed_at >= now() - interval '36 hours'
-          and (feeding.fed_at at time zone 'America/Los_Angeles')::date =
-            (now() at time zone 'America/Los_Angeles')::date`)[0];
-      const ownCount = Number(pendingCounts?.own_count);
-      const totalCount = Number(pendingCounts?.total_count);
-      expect(ownCount).toBeGreaterThan(0);
-      expect(totalCount).toBeGreaterThan(ownCount);
+    await loginAs(page, VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    await gotoHydrated(page, `/protected/daily-operations?type=health-observation&system=${star.systemId}`);
+    await expect(foodBox(keptId)).not.toBeChecked();
+    await expect(foodBox(eatenId)).not.toBeChecked();
+    await foodBox(keptId).click();
+    await reviewRemainingHealthRows(page, `${TAG} food check`);
+    await expect(foodBox(keptId)).toBeChecked();
+    await page.getByRole("button", { name: /^Save \d+ observations?$/ }).click();
+    await expectSavedInPlace(page, "health-observation", /^Saved \d+ health observations?\.$/);
 
-      await loginAs(page, VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
-      await page.goto("/protected/daily-operations?type=daily-check&check=PM");
-      await expect(page.getByText("Consumption follow-up")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Full", exact: true })).toHaveCount(
-        ownCount,
-      );
-    } finally {
-      await cleanupStep("delete volunteer follow-up fixture rows", () => dbQuery(
-        `delete from core.feeding_logs where id in (${fixtureIds.join(", ")})`,
-      ));
-    }
+    const feedings = dbQuery(`select id, consumption_status, consumption_checked_at
+      from core.feeding_logs where id in (${keptId}, ${eatenId}) order by id`);
+    expect(feedings.find((row) => Number(row.id) === keptId)).toMatchObject({
+      consumption_status: null, consumption_checked_at: null,
+    });
+    const eaten = feedings.find((row) => Number(row.id) === eatenId);
+    expect(eaten?.consumption_status).toBe("full");
+    expect(eaten?.consumption_checked_at).not.toBeNull();
+    await expect(foodBox(eatenId)).toHaveCount(0);
+    await expect(foodBox(keptId)).not.toBeChecked();
   });
 });
 
@@ -404,6 +384,34 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
     expect(
       dbQuery(`select id from core.daily_checks where id = ${volunteerRowId}`),
     ).toHaveLength(1);
+  });
+
+  test("Volunteer may only mark another recorder's open feeding eaten", async () => {
+    const star = findGrahamStar();
+    const feedingId = Number(dbQuery(`insert into core.feeding_logs
+      (tank_id, animal_id, food_catalog_id, amount_value, notes, recorded_by)
+      values (${star.tankId}, ${star.id}, (select id from core.food_catalog where name = 'Krill' and is_active),
+        1, ${sqlLiteral(`${TAG} admin feeding`)}, ${adminProfileId})
+      returning id`)[0]?.id);
+    const volunteerClient = await signInRoleClient(VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    const update = (patch: Record<string, unknown>) => volunteerClient
+      .from("feeding_logs")
+      .update(patch)
+      .eq("id", feedingId)
+      .select("id")
+      .maybeSingle();
+    const eaten = { consumption_status: "full", consumption_checked_at: new Date().toISOString() };
+
+    expect((await update({ notes: `${TAG} volunteer edit` })).error?.code).toBe("42501");
+    expect((await update({ ...eaten, notes: `${TAG} volunteer edit` })).error?.code).toBe("42501");
+    const closed = await update(eaten);
+    expect(closed.error).toBeNull();
+    expect(closed.data?.id).toBe(feedingId);
+    const reopened = await update({ consumption_status: null });
+    expect(reopened.error).toBeNull();
+    expect(reopened.data).toBeNull();
+    expect(dbQuery(`select notes, consumption_status from core.feeding_logs where id = ${feedingId}`)[0])
+      .toMatchObject({ notes: `${TAG} admin feeding`, consumption_status: "full" });
   });
 
   test("Volunteer ownership has no time restriction", async () => {

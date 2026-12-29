@@ -90,8 +90,16 @@ timestamped and attributable like the other logs.
 Every Daily Operations form, including Star treatments, has an optional initials field (1–8
 letters, such as `IN` or `CdJ`) so people sharing a generic login can tell entries apart.
 Initials sit alongside the signed-in recorder rather than replacing it. They show in History
-and its CSV, and they clear after each save. PM consumption follow-ups store their own
-initials and leave the original feeding's recorder unchanged.
+and its CSV, and they clear after each save. The health observation food check stores its
+initials on the feeding and leaves the original feeding's recorder unchanged.
+
+Each health observation row lists **Food still in tank**: that animal's feedings from the
+previous 7 Pacific days that nobody has marked eaten yet, including feedings logged by
+other people. Same-day feedings wait until the next day, and the list appears only on
+observations dated today or yesterday, so backdated entries leave current food alone. The observer checks food that is
+still there; anything left unchecked on save is marked eaten (`consumption_status = full`,
+`consumption_checked_at` = the observation time). Checked food stays open and is listed
+again at the next check.
 
 ## 4. Water Quality Testing & Apex Probes
 
