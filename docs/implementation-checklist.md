@@ -66,7 +66,8 @@ and optional source-sheet photos.
 Historical Probiotics records without a named treated star cannot become Star treatments
 or System chemical additions. Preserve unresolved source records until staff supplies
 attribution. Use the reviewed bundle's own instructions for Graham imports, not an old
-schema-rebuild plan. Real-data operations remain human-run Tier 4 work with a fresh backup.
+schema-rebuild plan. Real-data operations remain human-run Tier 4 work with a fresh
+[backup](backup-recovery.md).
 
 Optional treatment-to-health links require explicit cardinality, permission, and workflow
 decisions. Forms show a non-blocking notice for matching entries on the same Pacific day;

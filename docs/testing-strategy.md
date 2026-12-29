@@ -35,7 +35,8 @@ Examples: a new table/column, an RLS policy change, the CSV import or paper-back
 ## Tier 4 — Anything touching real historical or production data
 Examples: the one-time Google Sheets import, paper backfill runs, bulk edits/deletes.
 - Everything in Tier 3, plus:
-- Confirm a fresh Supabase backup exists immediately before running against prod.
+- Immediately before running against prod, run the Production backup workflow and confirm
+  it succeeded ([backup procedure](backup-recovery.md)).
 - Manually spot-check a sample of imported/changed rows against the source record.
 - A human runs the actual import/bulk-write interactively — the agent should prepare and
   dry-run it, but not execute irreversible writes against production unattended.

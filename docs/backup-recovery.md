@@ -30,8 +30,8 @@ Not in the backup, because they live elsewhere:
 - Daily at 09:30 UTC (01:30 PST) from `main`, plus manual runs. GitHub emails the
   person who last edited the schedule when a scheduled run fails.
 - The job refuses any database URL other than Production's session pooler.
-- The archive is encrypted with `age` before upload. The upload is checked by size and
-  SHA-256 metadata. The job never deletes anything; B2 handles retention.
+- The archive is encrypted with `age` before upload. B2 rejects an upload whose
+  Content-MD5 does not match. The CI key cannot read or delete; B2 handles retention.
 - GitHub disables scheduled workflows after 60 days without repository activity.
   Re-enable it from the Actions tab if that happens.
 
@@ -69,6 +69,7 @@ encrypted, so the drive is not sensitive. Keep at least the last three months.
 
 ### Get and check a backup
 
+Download the object from the Backblaze web console (**Browse Files**; folders are dates).
 On an access-controlled machine with `age`, save the private key from the password
 manager to `~/ssl-backup.key`, then:
 
