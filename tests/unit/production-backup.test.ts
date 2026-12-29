@@ -1,21 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import path from "node:path";
 
 import {
   assertSessionPoolerUrl,
   copyRowCounts,
-  objectPath,
 } from "@/scripts/production-backup.mjs";
-
-test("Storage paths stay inside the backup directory", () => {
-  assert.equal(
-    objectPath("/tmp/backup", "health_observations/42/image.jpg"),
-    path.join("/tmp/backup", "health_observations/42/image.jpg"),
-  );
-  assert.throws(() => objectPath("/tmp/backup", "../outside.jpg"));
-  assert.throws(() => objectPath("/tmp/backup", "/outside.jpg"));
-});
 
 test("database URL must be the expected project's session pooler", () => {
   const ref = "abcdefghijklmnopqrst";

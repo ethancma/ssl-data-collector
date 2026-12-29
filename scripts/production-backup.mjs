@@ -8,9 +8,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import pg from "pg";
-import { createClient } from "@supabase/supabase-js";
 
-const PAGE_SIZE = 100;
 // Supabase's pooler certificate chains to this private root, which Node does not trust by default.
 const SUPABASE_CA_PATH = fileURLToPath(new URL("./supabase-ca-2021.crt", import.meta.url));
 
@@ -70,22 +68,6 @@ export function assertSessionPoolerUrl(dbUrl, projectRef) {
   }
 }
 
-export function objectPath(root, storagePath) {
-  if (
-    !storagePath ||
-    storagePath.startsWith("/") ||
-    storagePath.split("/").some((part) => part === "." || part === "..")
-  ) {
-    throw new Error("Unsafe Storage object path encountered.");
-  }
-  const resolvedRoot = path.resolve(root);
-  const resolvedPath = path.resolve(resolvedRoot, storagePath);
-  if (!resolvedPath.startsWith(`${resolvedRoot}${path.sep}`)) {
-    throw new Error("Storage object path escapes backup directory.");
-  }
-  return resolvedPath;
-}
-
 // Counts rows per table from the COPY blocks of a pg_dump data file, so the
 // manifest matches the dump exactly. COPY text format escapes newlines, so each
 // data line is one row.
@@ -106,52 +88,6 @@ export async function copyRowCounts(lines) {
   }
   if (table) throw new Error("Data dump ends inside a COPY block.");
   return counts;
-}
-
-async function listStorageObjects(storage, prefix = "") {
-  const items = [];
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    const { data, error } = await storage
-      .from("attachments")
-      .list(prefix, {
-        limit: PAGE_SIZE,
-        offset,
-        sortBy: { column: "name", order: "asc" },
-      });
-    if (error) throw new Error(`Could not list attachments Storage: ${error.message}`);
-
-    for (const item of data ?? []) {
-      const name = prefix ? `${prefix}/${item.name}` : item.name;
-      if (item.id === null && item.metadata === null) {
-        items.push(...(await listStorageObjects(storage, name)));
-      } else {
-        items.push(name);
-      }
-    }
-
-    if ((data?.length ?? 0) < PAGE_SIZE) break;
-  }
-  return items.sort();
-}
-
-async function copyStorageObjects(storage, names, destination) {
-  const records = [];
-  for (const name of names) {
-    const { data, error } = await storage.from("attachments").download(name);
-    if (error) {
-      throw new Error(`Could not download an attachment Storage object: ${error.message}`);
-    }
-
-    const outputPath = objectPath(destination, name);
-    await mkdir(path.dirname(outputPath), { recursive: true, mode: 0o700 });
-    await writeFile(outputPath, Buffer.from(await data.arrayBuffer()), { mode: 0o600 });
-    records.push({
-      path: name,
-      size: (await stat(outputPath)).size,
-      sha256: await sha256File(outputPath),
-    });
-  }
-  return records;
 }
 
 // roles.sql and schema.sql are reference copies for drift checks; a restore
@@ -255,7 +191,6 @@ async function main() {
   }
   const secrets = [
     dbUrl,
-    requiredEnv("SUPABASE_SECRET_KEY"),
     requiredEnv("AWS_ACCESS_KEY_ID"),
     requiredEnv("AWS_SECRET_ACCESS_KEY"),
   ];
@@ -271,18 +206,6 @@ async function main() {
   const encryptedPath = `${archivePath}.age`;
 
   try {
-    const supabase = createClient(`https://${projectRef}.supabase.co`, process.env.SUPABASE_SECRET_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-    const buckets = await supabase.storage.listBuckets();
-    if (buckets.error) {
-      throw new Error(`Could not read Storage bucket metadata: ${buckets.error.message}`);
-    }
-    const attachmentBucket = buckets.data?.find((item) => item.id === "attachments");
-    if (!attachmentBucket || attachmentBucket.public) {
-      throw new Error("The private attachments bucket is missing or unexpectedly public.");
-    }
-
     const database = await createDatabaseDumps(workspace, dbUrl, secrets);
 
     const db = new pg.Client({
@@ -292,45 +215,22 @@ async function main() {
     });
     await db.connect();
     let migrations;
-    let attachmentPaths;
     try {
       migrations = (
         await db.query("select version from supabase_migrations.schema_migrations order by version")
       ).rows.map((row) => row.version);
-      attachmentPaths = (
-        await db.query("select storage_path from core.attachments order by storage_path")
-      ).rows.map((row) => row.storage_path);
     } finally {
       await db.end();
     }
 
-    // Objects are listed after rows are read, so an upload that stores its object
-    // before its row cannot fail this check mid-backup.
-    const attachmentDirectory = path.join(workspace, "attachments");
-    await mkdir(attachmentDirectory, { mode: 0o700 });
-    const objects = await copyStorageObjects(
-      supabase.storage,
-      await listStorageObjects(supabase.storage),
-      attachmentDirectory,
-    );
-    const objectPaths = new Set(objects.map((record) => record.path));
-    const missing = attachmentPaths.filter((storagePath) => !objectPaths.has(storagePath));
-    if (missing.length > 0) {
-      throw new Error(
-        `${missing.length} attachment row(s) reference missing Storage objects; refusing to publish backup.`,
-      );
-    }
-
     const manifest = {
-      formatVersion: 2,
+      formatVersion: 3,
       createdAt: new Date().toISOString(),
       projectRef,
       latestMigration: migrations.at(-1) ?? null,
       migrations,
       databaseDumps: database.records,
       rowCounts: database.rowCounts,
-      attachmentRowCount: attachmentPaths.length,
-      objects,
     };
     await writeFile(
       path.join(workspace, "manifest.json"),

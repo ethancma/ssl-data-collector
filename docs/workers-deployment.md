@@ -364,8 +364,8 @@ Details live in the [backup procedure](backup-recovery.md). Decisions (2026-12-2
   backups after 90 days, and a 30-day bucket lock blocks deletion by a leaked token.
   The job never deletes anything. Backups cost nothing within R2's free tier.
 - Each backup holds a full data dump (including Auth), reference schema and role dumps,
-  every `attachments` object, and a manifest. Restore rebuilds structure from migrations
-  at the recorded version, then loads data.
+  and a manifest. Photo files are not backed up while uploads are disabled. Restore
+  rebuilds structure from migrations at the recorded version, then loads data.
 - Keep the private decryption key in a password manager plus a separate recovery copy;
   only the public encryption recipient belongs in CI. Copy a backup to an offline drive
   monthly.
