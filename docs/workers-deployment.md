@@ -18,8 +18,8 @@ output, so build credentials cannot silently override local runtime bindings.
 | Production | `ssl-data-collector`, `https://ssl-data-collector.ssl-lab.workers.dev` | The production Supabase project (`bqylxmsifagnztxhixyl`) and its own runtime secret |
 
 Supabase hosts Auth, Postgres/RLS, and the private Storage bucket reserved for future
-photos. No database is moved to Workers. Private R2 backups and photo processing
-are separate planned work.
+photos. No database is moved to Workers. Database backups run separately from the Worker
+([backup procedure](backup-recovery.md)); photo processing is planned work.
 Do not use production credentials or data in automatic PR previews. Hosted staging
 is a manual release of reviewed main, not an automatically deployed PR branch.
 No automatic paid upgrade is configured. Workers Free CPU/usage must be measured
@@ -286,13 +286,12 @@ Before approving, the production reviewer must check the written acceptance reco
 For the initial release, @ethancma is the sole maintainer and owns monitoring and
 incident response; a second maintainer is not a launch gate.
 
-**Initial-release decisions (2026-11-14):** health photo uploads stay disabled, and
-no backups are planned (`PRODUCTION_BACKUPS_ENABLED` stays unset or false). There is
-no tested recovery; data may be lost, and Supabase Free has no point-in-time recovery.
-Historical imports and bulk changes still require a fresh backup under the
+Health photo uploads stay disabled in the initial release. Once enabled, the workflow
+backs up the database daily to Backblaze B2. Recovery stays untested until the first drill in the
+[backup procedure](backup-recovery.md) passes. Supabase Free has no point-in-time recovery.
+Historical imports and bulk changes require a fresh backup under the
 [testing strategy](testing-strategy.md); postpone them until that requirement is met.
-Photo reliability acceptance is required before re-enabling uploads; follow the
-[backup procedure](backup-recovery.md) before relying on backups.
+Photo reliability acceptance is required before re-enabling uploads.
 Google sign-in is disabled in Dev, so staging checks password flows only; the Google
 button remains visible but cannot sign in there. After production deployment, a human
 must verify Google sign-in with an intended invited account before the broader rollout;
@@ -309,7 +308,7 @@ project, then recheck auth and a read-only protected page.
 
 Code rollback does not roll back database changes or restore deleted photos.
 Never reverse migrations or restore production unattended. If a rollback requires
-data recovery, stop and use the separate reviewed backup/restore procedure.
+data recovery, stop and follow the [backup procedure](backup-recovery.md).
 Validate rollback on staging before production launch. During an incident freeze
 new releases and disable any stray automatic Workers Builds integration first.
 
@@ -331,17 +330,17 @@ new releases and disable any stray automatic Workers Builds integration first.
 - Leave Workers Builds disconnected from both app Workers; verify **Settings > Build**
   after Cloudflare account or Worker changes. Continue to use the Actions workflow as
   the single deploy path.
-- On incidents, pause releases and use the rollback procedure. With backups deferred,
-  code rollback is not data recovery; historical imports and bulk/destructive changes
-  retain their separate fresh-backup and human-execution requirements.
+- On incidents, pause releases and use the rollback procedure. Code rollback is not
+  data recovery; use the [backup procedure](backup-recovery.md). Historical imports and
+  bulk/destructive changes retain their separate fresh-backup and human-execution
+  requirements.
 
 ## Photo processing and recovery requirements
 
 These are accepted implementation constraints. Photo processing remains unimplemented
-while photo uploads are disabled and is a future-release gate. The backup workflow is
-an initial gated implementation, not a proven restore procedure, and is off for the
-initial release; verify backup and recovery, including existing attachment objects,
-before relying on it.
+while photo uploads are disabled and is a future-release gate. The backup restore
+procedure does not yet restore photo files; add and drill that step before re-enabling
+uploads.
 See the [backup and recovery procedure](backup-recovery.md) for workflow setup and
 restore acceptance.
 
@@ -358,27 +357,12 @@ restore acceptance.
 
 ### Backup and recovery
 
-- One weekly job plus manual dispatch; retain only the two newest verified backups
-  total in private R2 Standard across both run types. Back up the full logical database
-  plus encrypted, versioned new/changed photos and manifests; R2 is backup storage,
-  not the primary photo store.
-- Include app data, Auth, custom roles/grants, managed-schema customizations, migration
-  history, photo ownership, and bucket metadata. A default schema dump is insufficient.
-- Keep the private decryption key in a password manager plus a separate recovery copy;
-  only the public encryption recipient belongs in CI.
-- Never prune a good backup on failure or delete photo versions referenced by retained
-  snapshots. Specify database/photo consistency reconciliation, incomplete-run cleanup,
-  retention behavior, and failure notifications.
-- The accepted recovery target is about seven days of potential loss and restoration
-  within one working day. Missed jobs increase loss. CSV snapshots are out of scope.
-- No retention lock is planned; the human accepted deletion risk from compromised
-  backup credentials. This is not protection against all account-compromise scenarios.
-- Prove decrypt/restore in isolated Supabase, including Auth/RLS, row counts, photo
-  hashes/ownership, and measured recovery time, before relying on backups.
+Setup, contents, retention, restore steps, and drills live in the
+[backup procedure](backup-recovery.md). The accepted recovery target is about one day of
+potential loss and restoration within one working day. CSV snapshots are out of scope.
 
 The sole maintainer (@ethancma) owns monitoring, usage reviews, and MFA/recovery
 material. Because no one else can act during an absence, keep account recovery codes
-current. Once backups are enabled, the maintainer also owns weekly freshness checks, failure alerts,
-and quarterly restore drills. Monitor database/photo storage, source egress, R2 headroom,
+current. The maintainer also owns backup failure alerts, monthly offline copies, and quarterly restore drills. Monitor database/photo storage, source egress, B2 headroom,
 and GitHub Actions allowances. Billing alerts are not hard caps; Free tiers do not
 promise an SLA or point-in-time recovery.

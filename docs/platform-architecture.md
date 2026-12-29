@@ -260,12 +260,13 @@ non-privileged `authenticated` claim.
 
 Managed Supabase owns Postgres/RLS, Auth, and primary photo Storage. Workers hosts the
 application, not the database. Staging requires a separate Supabase project.
-Private R2 is intended for encrypted backups, not primary photo storage.
+Private Backblaze B2 is intended for encrypted backups, not primary photo storage.
 The target is Workers Free + Supabase Free with no automatic paid upgrade; confirm
 current limits and measure hosted CPU/usage before launch. A custom domain is optional.
 Hosted configuration is a production gate in the [Workers runbook](workers-deployment.md),
 not a capability implied by merging app code. The initial release ships without photo
-uploads or automated backups; photo reliability and proven recovery gate those later.
+uploads; photo reliability and a photo file backup gate those later. Once enabled,
+GitHub Actions backs up the database daily ([backup procedure](backup-recovery.md)).
 
 ## 7. Decisions Log
 
@@ -273,8 +274,8 @@ uploads or automated backups; photo reliability and proven recovery gate those l
   long-term correlation studies outweigh Firestore's simpler Google-native auth
   integration; Supabase supports Google OAuth too.
 - Managed Supabase chosen over self-hosted Postgres+VPS: lower maintenance burden for
-  a solo maintainer at a small nonprofit. An independently verified backup/restore
-  implementation remains future work; the initial release has no backup.
+  a solo maintainer at a small nonprofit. Free has no platform backups, so the backup
+  workflow stores encrypted database dumps in Backblaze B2.
 - Next.js chosen over Python-native frontends (Streamlit/Dash/Reflex/NiceGUI): this app
   is primarily role-gated, multi-page daily CRUD forms, which Next.js + Supabase
   Auth/RLS handles more robustly; maintainer is comfortable in both stacks.
