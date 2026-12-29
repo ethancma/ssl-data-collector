@@ -286,8 +286,8 @@ Before approving, the production reviewer must check the written acceptance reco
 For the initial release, @ethancma is the sole maintainer and owns monitoring and
 incident response; a second maintainer is not a launch gate.
 
-Health photo uploads stay disabled in the initial release. The database is backed up
-daily to Backblaze B2; recovery stays untested until the first restore drill in the
+Health photo uploads stay disabled in the initial release. Once enabled, the workflow
+backs up the database daily to Backblaze B2. Recovery stays untested until the first drill in the
 [backup procedure](backup-recovery.md) passes. Supabase Free has no point-in-time recovery.
 Historical imports and bulk changes require a fresh backup under the
 [testing strategy](testing-strategy.md); postpone them until that requirement is met.

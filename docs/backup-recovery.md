@@ -3,8 +3,8 @@
 Production runs on Supabase Free, which has no platform backups. A GitHub Actions job
 ([workflow](../.github/workflows/production-backup.yml),
 [script](../scripts/production-backup.mjs)) makes a daily encrypted backup and stores it
-in a private Backblaze B2 bucket. Until the first restore drill below passes, treat
-recovery as untested.
+in a private Backblaze B2 bucket once enabled. Until the first restore drill below
+passes, treat recovery as untested.
 
 ## What is backed up
 
@@ -57,8 +57,9 @@ Not in the backup, because they live elsewhere:
      bucket endpoint, for example `us-west-004`), `B2_BACKUP_BUCKET`.
    - Secrets: `SUPABASE_DB_URL` (the Production **session pooler** URI from
      **Connect**, port 5432), `B2_KEY_ID`, `B2_APPLICATION_KEY`.
-6. Set the repository variable `PRODUCTION_BACKUPS_ENABLED` to `true`, run the workflow
-   manually, and confirm the object appears in B2. Then run the restore drill.
+6. Once the workflow is on `main`, set the repository variable
+   `PRODUCTION_BACKUPS_ENABLED` to `true`. Run the workflow manually and confirm the
+   object appears in B2. Then run the restore drill.
 
 ## Monthly offline copy
 
@@ -69,12 +70,13 @@ encrypted, so the drive is not sensitive. Keep at least the last three months.
 
 ### Get and check a backup
 
-Download the object from the Backblaze web console (**Browse Files**; folders are dates).
+Download the object from the Backblaze web console (**Browse Files**; folders are dates)
+and save it as `~/Downloads/ssl-backup.tar.gz.age`.
 On an access-controlled machine with `age`, save the private key from the password
 manager to `~/ssl-backup.key`, then:
 
 ```sh
-age --decrypt --identity ~/ssl-backup.key --output ~/ssl-restore.tar.gz <downloaded>.tar.gz.age
+age --decrypt --identity ~/ssl-backup.key --output ~/ssl-restore.tar.gz ~/Downloads/ssl-backup.tar.gz.age
 mkdir -m 700 ~/ssl-restore && tar -xzf ~/ssl-restore.tar.gz -C ~/ssl-restore
 (cd ~/ssl-restore && shasum -a 256 database/*.sql)   # compare with databaseDumps in manifest.json
 ```
@@ -92,7 +94,7 @@ Use this for drills, for finding lost rows, and before any Production repair. Th
    `latestMigration` in `manifest.json`.
 2. Match local service versions to Production. Local Auth and Storage must be at least
    as new as Production, or the load fails on a missing column. `link` only refreshes the
-   version files in `supabase/.temp`; it changes nothing remote.
+   version files in the local Supabase CLI cache; it changes nothing remote.
 
    ```sh
    npx supabase stop --no-backup
@@ -148,8 +150,8 @@ Use this for drills, for finding lost rows, and before any Production repair. Th
    ([rollback](workers-deployment.md#rollback)). For one or two wrong entries, try the app's
    History restore first and stop if it fixes them.
 2. **Save the current state.** Run the backup workflow manually (Actions → Production
-   backup → Run workflow). Object Lock keeps that copy for 30 days, so the
-   repair can always be undone.
+   backup → Run workflow). Confirm it succeeds and the object appears in B2 before
+   proceeding. Object Lock keeps this pre-repair recovery point for 30 days.
 3. **Restore locally.** Pick the newest backup from before the problem and follow
    [Restore into local Docker](#restore-into-local-docker). Find the lost or changed rows.
 4. **Generate repair SQL from the local copy.** For lost rows, this prints one insert
@@ -158,14 +160,14 @@ Use this for drills, for finding lost rows, and before any Production repair. Th
    ```sh
    docker exec supabase_db_ssl-data-collection psql "postgresql://postgres:postgres@127.0.0.1:5432/postgres" -At -c \
      "select format('insert into core.feeding_logs select * from json_populate_record(null::core.feeding_logs, %L) on conflict (id) do nothing;', row_to_json(t)) from core.feeding_logs t where <condition>" \
-     > repair.sql
+     > ~/ssl-restore/repair.sql
    ```
 
    Insert parent rows before children, for example `animals` before `feeding_logs`.
    For changed rows, write `update` statements by hand. `core.invitations` and
    `core.operational_log_audit` use `generated always` ids, so add
    `overriding system value` after the table name for those.
-5. **Apply it to Production (human only).** Read `repair.sql`, then run it in the
+5. **Apply it to Production (human only).** Read `~/ssl-restore/repair.sql`, then run it in the
    Supabase SQL editor inside `begin; … commit;`. Check the affected rows and counts in
    the app. Delete `repair.sql`.
 

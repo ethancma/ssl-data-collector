@@ -265,8 +265,8 @@ The target is Workers Free + Supabase Free with no automatic paid upgrade; confi
 current limits and measure hosted CPU/usage before launch. A custom domain is optional.
 Hosted configuration is a production gate in the [Workers runbook](workers-deployment.md),
 not a capability implied by merging app code. The initial release ships without photo
-uploads; photo reliability and a photo file backup gate those later. The database is
-backed up daily by GitHub Actions ([backup procedure](backup-recovery.md)).
+uploads; photo reliability and a photo file backup gate those later. Once enabled,
+GitHub Actions backs up the database daily ([backup procedure](backup-recovery.md)).
 
 ## 7. Decisions Log
 
@@ -274,8 +274,8 @@ backed up daily by GitHub Actions ([backup procedure](backup-recovery.md)).
   long-term correlation studies outweigh Firestore's simpler Google-native auth
   integration; Supabase supports Google OAuth too.
 - Managed Supabase chosen over self-hosted Postgres+VPS: lower maintenance burden for
-  a solo maintainer at a small nonprofit. Free has no platform backups, so the project
-  keeps its own encrypted database dumps in Backblaze B2.
+  a solo maintainer at a small nonprofit. Free has no platform backups, so the backup
+  workflow stores encrypted database dumps in Backblaze B2.
 - Next.js chosen over Python-native frontends (Streamlit/Dash/Reflex/NiceGUI): this app
   is primarily role-gated, multi-page daily CRUD forms, which Next.js + Supabase
   Auth/RLS handles more robustly; maintainer is comfortable in both stacks.
