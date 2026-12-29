@@ -56,7 +56,9 @@ Not in the backup, because they live elsewhere:
    - Variables: `AGE_RECIPIENT` (the `age1...` public key), `B2_REGION` (from the
      bucket endpoint, for example `us-west-004`), `B2_BACKUP_BUCKET`.
    - Secrets: `SUPABASE_DB_URL` (the Production **session pooler** URI from
-     **Connect**, port 5432), `B2_KEY_ID`, `B2_APPLICATION_KEY`.
+     **Connect**, port 5432), `B2_KEY_ID`, `B2_APPLICATION_KEY`. Omit SSL and
+     endpoint override query parameters from the database URI; the backup validates
+     the endpoint and uses a pinned CA for its migration query.
 6. Once the workflow is on `main`, set the repository variable
    `PRODUCTION_BACKUPS_ENABLED` to `true`. Run the workflow manually and confirm the
    object appears in B2. Then run the restore drill.

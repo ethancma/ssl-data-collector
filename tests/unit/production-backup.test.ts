@@ -20,6 +20,29 @@ test("database URL must be the expected project's session pooler", () => {
   }
 });
 
+test("database URL cannot override TLS settings or the validated endpoint", () => {
+  const ref = "abcdefghijklmnopqrst";
+  const base = `postgresql://postgres.${ref}:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres`;
+  for (const query of [
+    "sslmode=disable",
+    "sslmode=require",
+    "ssl=0",
+    "sslrootcert=/tmp/ca",
+    "sslcert=/tmp/cert",
+    "sslkey=/tmp/key",
+    "sslnegotiation=direct",
+    "uselibpqcompat=true",
+    "host=example.com",
+    "hostaddr=127.0.0.1",
+    "port=6543",
+    "user=other",
+    "application_name=backup&%73slmode=disable",
+  ]) {
+    assert.throws(() => assertSessionPoolerUrl(`${base}?${query}`, ref), /must not override/);
+  }
+  assert.doesNotThrow(() => assertSessionPoolerUrl(`${base}?application_name=backup`, ref));
+});
+
 test("row counts come from COPY blocks, including empty tables", async () => {
   const dump = [
     'COPY "auth"."users" ("id", "email") FROM stdin;',

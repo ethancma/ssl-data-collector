@@ -66,6 +66,15 @@ export function assertSessionPoolerUrl(dbUrl, projectRef) {
       "SUPABASE_DB_URL must be the expected project's session pooler URL (port 5432).",
     );
   }
+  for (const [name] of endpoint.searchParams) {
+    const option = name.toLowerCase();
+    if (
+      option.startsWith("ssl") ||
+      ["uselibpqcompat", "host", "hostaddr", "port", "user"].includes(option)
+    ) {
+      throw new Error("SUPABASE_DB_URL must not override TLS or connection endpoint options.");
+    }
+  }
 }
 
 // Counts rows per table from the COPY blocks of a pg_dump data file, so the
