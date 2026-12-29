@@ -158,7 +158,7 @@ export function HealthObservationForm({
   const rows = watch("rows");
   const checkDate = watch("date");
   const foodFor = (animalId: string | number) =>
-    openFeedingsForCheck(openFeedings, Number(animalId), checkDate)
+    openFeedingsForCheck(openFeedings, Number(animalId), checkDate, getPacificDateString())
       .filter((feeding) => !closedFeedingIds.has(feeding.id));
   const reviewedCount = rows.filter((row) => row.severity).length;
   const remainingCount = rows.length - reviewedCount;
@@ -215,6 +215,7 @@ export function HealthObservationForm({
         return;
       }
       setObservationsSaved(true);
+      existing.refresh();
     }
 
     const shownFeedingIds = values.rows.flatMap((row) => foodFor(row.animalId).map((feeding) => feeding.id));

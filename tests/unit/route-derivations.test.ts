@@ -113,7 +113,7 @@ test("maps open feedings with catalog food and drops rows without an animal", ()
   );
 });
 
-test("lists an animal's open feedings from the 7 Pacific days before the check date", () => {
+test("lists an animal's open feedings from the 7 Pacific days before a current check date", () => {
   const feeding = (id: number, fedAt: string, animalId = 100): OpenFeeding => ({
     id, animalId, fedAt, foodName: "Abalone", amount: 1, unit: "pieces",
   });
@@ -123,10 +123,15 @@ test("lists an animal's open feedings from the 7 Pacific days before the check d
     feeding(3, "2026-10-03T07:30:00Z"), // Oct 3, 12:30 AM PDT: first lookback day
     feeding(4, "2026-10-03T06:30:00Z"), // Oct 2, 11:30 PM PDT: past the lookback
     feeding(5, "2026-10-09T18:00:00Z", 101),
-  ];
+  ].sort((a, b) => a.fedAt.localeCompare(b.fedAt));
+  const ids = (checkDate: string, today = "2026-10-10") =>
+    openFeedingsForCheck(feedings, 100, checkDate, today).map(({ id }) => id);
 
-  assert.deepEqual(openFeedingsForCheck(feedings, 100, "2026-10-10").map(({ id }) => id), [3, 1]);
-  assert.deepEqual(openFeedingsForCheck(feedings, 100, ""), []);
+  assert.deepEqual(ids("2026-10-10"), [3, 1]);
+  assert.deepEqual(ids("2026-10-10", "2026-10-11"), [3, 1]); // yesterday's late entry
+  assert.deepEqual(ids("2026-10-10", "2026-10-12"), []); // backdated
+  assert.deepEqual(ids("2026-10-10", "2026-10-09"), []); // future
+  assert.deepEqual(ids(""), []);
 });
 
 test("labels open feedings with the catalog unit or a missing amount", () => {

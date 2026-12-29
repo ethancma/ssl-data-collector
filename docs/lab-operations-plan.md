@@ -95,7 +95,8 @@ initials on the feeding and leaves the original feeding's recorder unchanged.
 
 Each health observation row lists **Food still in tank**: that animal's feedings from the
 previous 7 Pacific days that nobody has marked eaten yet, including feedings logged by
-other people. Same-day feedings wait until the next day. The observer checks food that is
+other people. Same-day feedings wait until the next day, and the list appears only on
+observations dated today or yesterday, so backdated entries leave current food alone. The observer checks food that is
 still there; anything left unchecked on save is marked eaten (`consumption_status = full`,
 `consumption_checked_at` = the observation time). Checked food stays open and is listed
 again at the next check.

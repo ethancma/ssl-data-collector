@@ -386,6 +386,34 @@ test.describe("P0 operational security: ownership, provenance, audit, and retent
     ).toHaveLength(1);
   });
 
+  test("Volunteer may only mark another recorder's open feeding eaten", async () => {
+    const star = findGrahamStar();
+    const feedingId = Number(dbQuery(`insert into core.feeding_logs
+      (tank_id, animal_id, food_catalog_id, amount_value, notes, recorded_by)
+      values (${star.tankId}, ${star.id}, (select id from core.food_catalog where name = 'Krill' and is_active),
+        1, ${sqlLiteral(`${TAG} admin feeding`)}, ${adminProfileId})
+      returning id`)[0]?.id);
+    const volunteerClient = await signInRoleClient(VOLUNTEER_EMAIL, VOLUNTEER_PASSWORD);
+    const update = (patch: Record<string, unknown>) => volunteerClient
+      .from("feeding_logs")
+      .update(patch)
+      .eq("id", feedingId)
+      .select("id")
+      .maybeSingle();
+    const eaten = { consumption_status: "full", consumption_checked_at: new Date().toISOString() };
+
+    expect((await update({ notes: `${TAG} volunteer edit` })).error?.code).toBe("42501");
+    expect((await update({ ...eaten, notes: `${TAG} volunteer edit` })).error?.code).toBe("42501");
+    const closed = await update(eaten);
+    expect(closed.error).toBeNull();
+    expect(closed.data?.id).toBe(feedingId);
+    const reopened = await update({ consumption_status: null });
+    expect(reopened.error).toBeNull();
+    expect(reopened.data).toBeNull();
+    expect(dbQuery(`select notes, consumption_status from core.feeding_logs where id = ${feedingId}`)[0])
+      .toMatchObject({ notes: `${TAG} admin feeding`, consumption_status: "full" });
+  });
+
   test("Volunteer ownership has no time restriction", async () => {
     const historicalRowId = Number(
       dbQuery(`insert into core.daily_checks
