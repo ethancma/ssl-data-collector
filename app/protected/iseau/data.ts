@@ -11,6 +11,7 @@ import {
   type IseauSystem,
   type Parameter,
   type Place,
+  type Star,
 } from "@/lib/iseau/data";
 import { selectAll } from "@/lib/supabase/select-all";
 import { createClient } from "@/lib/supabase/server";
@@ -21,6 +22,7 @@ type SpeciesRow = { scientific_name: string };
 type AnimalRow = {
   id: number;
   name: string;
+  status: Star["animalStatus"];
   tank_id: number;
   updated_at: string;
   species: SpeciesRow | SpeciesRow[];
@@ -155,7 +157,7 @@ export async function fetchIseauData(): Promise<
     selectAll<AnimalRow>((from, to) =>
       supabase
         .from("animals")
-        .select("id, name, tank_id, updated_at, species!inner(category, scientific_name)")
+        .select("id, name, status, tank_id, updated_at, species!inner(category, scientific_name)")
         .eq("species.category", "star")
         .eq("tracking_type", "individual")
         .order("id")
@@ -400,6 +402,7 @@ export async function fetchIseauData(): Promise<
         id: animal.id,
         name: animal.name,
         species: (Array.isArray(animal.species) ? animal.species[0] : animal.species)?.scientific_name ?? "",
+        status: animal.status,
         location: getPlace(animal.tank_id),
         updatedAt: animal.updated_at,
       })),
