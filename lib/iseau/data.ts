@@ -5,6 +5,7 @@ import {
   type WaterQualityParameter,
 } from "@/lib/config/reference-data";
 import { addPacificCalendarDays, pacificDateKey, pacificDayBoundaryToIso } from "@/lib/pacific-date-time";
+import type { AnimalRecord } from "@/lib/validation/animal-setup";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const RANGES = [7, 14, 30, 60] as const;
@@ -94,6 +95,7 @@ export type Star = {
   id: number;
   name: string;
   species: string;
+  animalStatus: AnimalRecord["status"];
   location: Place;
   moves: { since: number; place: Place }[];
   health: HealthRecord[];
@@ -113,7 +115,7 @@ export type IseauData = {
 export type IseauSources = {
   now: number;
   systems: IseauSystem[];
-  animals: { id: number; name: string; species: string; location: Place; updatedAt: string }[];
+  animals: { id: number; name: string; species: string; status: Star["animalStatus"]; location: Place; updatedAt: string }[];
   locationSnapshots: { animalId: number; at: number; place: Place }[];
   health: HealthRecord[];
   treatments: TreatmentRecord[];
@@ -171,7 +173,7 @@ export function buildIseauData(sources: IseauSources): IseauData {
           place: animal.location,
         });
       }
-      return { id: animal.id, name: animal.name, species: animal.species, location: animal.location, moves, health, treatments, feedings };
+      return { id: animal.id, name: animal.name, species: animal.species, animalStatus: animal.status, location: animal.location, moves, health, treatments, feedings };
     })
     .filter((star) => star.health.length > 0)
     .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
@@ -216,9 +218,13 @@ export function lastHealth(star: Star) {
   return star.health[0];
 }
 
-export function isCurrent(star: Star, now: number) {
+function hasRecentQualifyingObservation(star: Star, now: number) {
   return star.health.some((entry) =>
     entry.severity >= 2 && entry.at >= now - 14 * DAY && entry.at <= now);
+}
+
+export function isCurrent(star: Star, now: number) {
+  return star.animalStatus !== "deceased" && hasRecentQualifyingObservation(star, now);
 }
 
 export function starsFor(data: IseauData, status: Status, system: SystemFilter) {
@@ -249,7 +255,7 @@ export function trend(star: Star): "improving" | "worsening" | "steady" | "new" 
 }
 
 export function starData(star: Star, range: Range, data: IseauData) {
-  const end = isCurrent(star, data.now) ? data.now : lastHealth(star).at + DAY;
+  const end = hasRecentQualifyingObservation(star, data.now) ? data.now : lastHealth(star).at + DAY;
   const start = end - range * DAY;
   const within = (time: number) => time >= start && time <= end;
   const inLocation = (time: number, systemId: number) => locationAt(star, time).systemId === systemId;
@@ -281,7 +287,7 @@ export function iseauHistoryStart(now: number, observations: readonly { animal_i
 }
 
 export function starTimelineData(star: Star, range: Range, data: IseauData) {
-  const end = isCurrent(star, data.now) ? data.now : Math.min(data.now, lastHealth(star).at + DAY);
+  const end = hasRecentQualifyingObservation(star, data.now) ? data.now : Math.min(data.now, lastHealth(star).at + DAY);
   const firstDay = timelineStartDate(end, range);
   const start = Date.parse(pacificDayBoundaryToIso(firstDay));
   const dates = Array.from({ length: range }, (_, index) => addPacificCalendarDays(firstDay, index));
@@ -332,14 +338,14 @@ export function timelineDays(star: Star, range: Range, data: IseauData) {
 
 export function lastTemperature(star: Star, data: IseauData) {
   const cutoff = data.now - MAX_RANGE * DAY;
-  const end = isCurrent(star, data.now) ? data.now : lastHealth(star).at + DAY;
+  const end = hasRecentQualifyingObservation(star, data.now) ? data.now : lastHealth(star).at + DAY;
   const systemId = locationAt(star, end).systemId;
   return data.temperatures.findLast((entry) => entry.at >= cutoff && entry.at <= end && entry.systemId === systemId);
 }
 
 export function recentWater(star: Star, count: number, data: IseauData) {
   const cutoff = data.now - MAX_RANGE * DAY;
-  const end = isCurrent(star, data.now) ? data.now : lastHealth(star).at + DAY;
+  const end = hasRecentQualifyingObservation(star, data.now) ? data.now : lastHealth(star).at + DAY;
   return data.water.filter((entry) => entry.at >= cutoff && entry.at <= end && locationAt(star, entry.at).systemId === entry.systemId).slice(-count);
 }
 

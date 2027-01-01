@@ -78,9 +78,9 @@ function sources(overrides: Partial<IseauSources> = {}): IseauSources {
     now: NOW,
     systems: [{ id: 10, name: "System 1" }, { id: 20, name: "System 2" }],
     animals: [
-      { id: 101, name: "Past patient", species: "Sea star", location: FIRST_PLACE, updatedAt: new Date(daysAgo(90)).toISOString() },
-      { id: 202, name: "Current patient", species: "Sea star", location: SECOND_PLACE, updatedAt: new Date(daysAgo(10)).toISOString() },
-      { id: 303, name: "Healthy star", species: "Sea star", location: FIRST_PLACE, updatedAt: new Date(daysAgo(1)).toISOString() },
+      { id: 101, name: "Past patient", species: "Sea star", status: "active", location: FIRST_PLACE, updatedAt: new Date(daysAgo(90)).toISOString() },
+      { id: 202, name: "Current patient", species: "Sea star", status: "active", location: SECOND_PLACE, updatedAt: new Date(daysAgo(10)).toISOString() },
+      { id: 303, name: "Healthy star", species: "Sea star", status: "active", location: FIRST_PLACE, updatedAt: new Date(daysAgo(1)).toISOString() },
     ],
     locationSnapshots: [
       { animalId: 202, at: daysAgo(20), place: FIRST_PLACE },
@@ -127,6 +127,52 @@ test("a recent severity 2 observation keeps a patient current after a severity 1
 
   assert.equal(currentPatient.health[0].severity, 1);
   assert.equal(isCurrent(currentPatient, NOW), true);
+});
+
+test("deceased patients are past despite recent observations; reactivation restores recency rules", () => {
+  const initial = sources();
+  const animals = initial.animals.map((animal) =>
+    animal.id === 202 ? { ...animal, status: "deceased" as const } : animal);
+  const deceased = buildIseauData(sources({ animals }));
+
+  assert.deepEqual(starsFor(deceased, "current", "all").map((star) => star.id), []);
+  assert.deepEqual(starsFor(deceased, "past", "all").map((star) => star.id).sort(), [101, 202]);
+  assert.equal(isCurrent(deceased.stars.find((star) => star.id === 202)!, NOW), false);
+
+  const reactivated = buildIseauData(initial);
+  assert.deepEqual(starsFor(reactivated, "current", "all").map((star) => star.id), [202]);
+});
+
+test("transferred patients retain existing recency classification", () => {
+  const initial = sources();
+  const animals = initial.animals.map((animal) =>
+    animal.id === 202 ? { ...animal, status: "transferred" as const } : animal);
+  const data = buildIseauData(sources({ animals }));
+
+  assert.deepEqual(starsFor(data, "current", "all").map((star) => star.id), [202]);
+});
+
+test("marking a recent patient deceased preserves records more than a day after its last observation", () => {
+  const initial = sources();
+  const at = daysAgo(3);
+  const data = buildIseauData({
+    ...initial,
+    animals: initial.animals.map((animal) =>
+      animal.id === 202 ? { ...animal, status: "deceased" } : animal),
+    treatments: [{
+      id: 1, animalId: 202, at, place: SECOND_PLACE, type: "Bath", amount: null,
+      amountUnit: null, concentration: null, concentrationUnit: null, notes: "", by: "Tech",
+    }],
+    water: [{ ...initial.water[2], at }],
+    temperatures: [{ ...initial.temperatures[1], at }],
+  });
+  const star = starsFor(data, "past", "all").find((patient) => patient.id === 202)!;
+
+  assert.deepEqual(starData(star, 14, data).treatments.map((entry) => entry.id), [1]);
+  assert.ok(timelineDays(star, 14, data).some(({ records }) =>
+    records.some((record) => record.kind === "treatment" && record.entry.id === 1)));
+  assert.equal(lastTemperature(star, data)?.at, at);
+  assert.deepEqual(recentWater(star, 1, data).map((entry) => entry.at), [at]);
 });
 
 test("a healthy follow-up does not make an old patient current", () => {

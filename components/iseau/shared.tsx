@@ -45,6 +45,7 @@ export function SeverityLabel({ severity }: { severity: Severity }) {
 
 export function starSentence(star: Star, now: number) {
   const latest = lastHealth(star);
+  if (star.animalStatus === "deceased") return "Marked deceased.";
   if (!isCurrent(star, now)) return "No score of 2 or higher in the past 14 days.";
   const level = latest.severity;
   switch (trend(star)) {

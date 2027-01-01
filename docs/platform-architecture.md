@@ -217,6 +217,8 @@ that `data_source` column was removed once historical imports were complete.
 ISeaU is a read-only patient view over individually tracked star animals. A star is
 included after any severity 2–5 health observation, and is current after any severity
 2–5 observation within the past 14 days, even after a later severity 1 follow-up.
+Deceased patients are always past patients; reactivated patients follow the usual recency rule.
+History windows follow observation recency regardless of animal status.
 Healthy-only sightings do not move a past patient into the current group. Health history is loaded
 across the patient's lifetime; water quality, AM-check temperature, feeding, and
 treatment charts use at most the last 60 days. Each health, feeding, and treatment
