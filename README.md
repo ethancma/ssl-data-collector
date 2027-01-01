@@ -45,7 +45,8 @@ Start with the row matching the task. Read the route or component first, then it
 validation/config and database dependencies as needed. This is the canonical map for agents.
 Use [feature-data-wiring](.github/skills/feature-data-wiring/SKILL.md) for mock-to-real data
 or shared domain-value changes, [e2e-testing](.github/skills/e2e-testing/SKILL.md) for browser
-verification, and the migration/Postgres skills for SQL. Smoke section IDs below are hints;
+verification, the migration/Postgres skills for SQL, and
+[water-quality-import](.github/skills/water-quality-import/SKILL.md) for workbook data uploads. Smoke section IDs below are hints;
 `npm run test:e2e:plan -- --files <touched-files>` is authoritative for combined changes.
 
 | Task | Start here | Related files |
