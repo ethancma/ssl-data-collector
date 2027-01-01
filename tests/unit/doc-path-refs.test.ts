@@ -12,7 +12,7 @@ const PATH_PATTERN = new RegExp(
 );
 
 // Vendored third-party skills and one-off prompts mention paths outside this repo.
-const OWNED_GITHUB_DIRS = ["agents", "skills/e2e-testing", "skills/supabase-migrations", "skills/feature-data-wiring"];
+const OWNED_GITHUB_DIRS = ["agents", "skills/e2e-testing", "skills/supabase-migrations", "skills/feature-data-wiring", "skills/water-quality-import"];
 
 function markdownFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
